@@ -1,0 +1,215 @@
+name = "Elyms Calling"
+name_zh = "曳尔沐来电"
+name_ja = "イェルムから着信"
+mascot = "Elyms"
+
+[style]
+dark = false
+radius = 10
+lift = 1.0
+motif = "sparkle"
+ripple_colors = ["#52CBEA", "#9092EE", "#DE8CDD"]
+card_padding = 12
+progress = "solid"
+heat_intensity = 0.52
+
+# 从指标色到深红，使用率升高和帧率降低共用对应的色阶。
+[signal]
+load = [50, 65, 75, 82, 90, 100]
+fps = [60, 50, 40, 35, 30, 0]
+colors = ["#D49712", "#EF7718", "#EA492B", "#D41C46", "#940E40"]
+
+[colors]
+page = "#F7F9FD"
+pattern = "#E2E9F4"
+paper = "#FFFFFF"
+well = "#F3F6FB"
+ink = "#14223C"
+muted = "#4B5D76"
+outline = "#BCCBE0"
+line = "#DFE6F0"
+shadow = "#DCE4F0"
+on_primary = "#FFFFFF"
+primary = "#1B5CD6"
+primary_soft = "#DEECFF"
+accent = "#B51F76"
+accent_soft = "#FFE1F1"
+highlight = "#995900"
+highlight_soft = "#FFEDC2"
+secondary = "#007649"
+secondary_soft = "#D1F5E3"
+disk_write = "#006F91"
+disk_write_soft = "#CFF3FA"
+network_send = "#773BBD"
+network_send_soft = "#EEE4FF"
+fps = "#773BBD"
+fps_soft = "#EEE4FF"
+total = "#485F7D"
+total_soft = "#EDF1F7"
+warm = "#B9420C"
+good = "#187046"
+warning = "#975000"
+error = "#C31932"
+rail = "#FFFFFF"
+rail_panel = "#F8FAFE"
+rail_hover = "#E6F0FF"
+rail_edge = "#C7D4E6"
+rail_shadow = "#E4EBF5"
+rail_text = "#182C4C"
+rail_muted = "#495D7D"
+band = "#D7E7FF"
+band_dot = "#9BB7EF"
+mark = "#3856A0"
+code = "#A41C72"
+link = "#1556BE"
+
+[title]
+text = "ELYMS"
+subtitle = "QQQ MONITOR"
+tagline = "E.T.D  /  CH. 06"
+window = "Elyms Calling · QQQ Monitor"
+font = "Barlow-SemiBold.ttf"
+size = 34
+subtitle_size = 14
+color = "#174EB8"
+subtitle_color = "#455977"
+shadow = false
+
+[fonts]
+heading_font = "Barlow-SemiBold.ttf"
+section_font = "Barlow-SemiBold.ttf"
+heading_size = 24
+section_size = 16
+nav_size = 15
+bubble_size = 12
+detail_size = 13
+small_size = 12
+value_font = "Barlow-SemiBold.ttf"
+value_size = 27
+value_shadow = false
+axis_font = "ui"
+axis_size = 13
+kicker_font = "Barlow-SemiBold.ttf"
+kicker_size = 14
+
+[page_fonts.overview]
+value_size = 30
+
+[page_fonts.dock]
+value_size = 25
+
+[icons]
+# 发夹上的光标、信号格和消息气泡
+logo = [
+  ".#.......",
+  ".##......",
+  ".#o#.....",
+  ".#oo#....",
+  ".#ooo#...",
+  ".#o####..",
+  ".##.#o#..",
+  ".#...#o#.",
+  "......#..",
+]
+tagline = [
+  ".......oo",
+  ".......oo",
+  "....oo.oo",
+  "....oo.oo",
+  ".oo.oo.oo",
+  ".oo.oo.oo",
+  ".oo.oo.oo",
+  ".oo.oo.oo",
+  ".........",
+]
+overview = [
+  ".#######.",
+  "#.......#",
+  "#.......#",
+  "#.o.o.o.#",
+  "#.......#",
+  "#.......#",
+  ".##..###.",
+  "..#.#....",
+  "..##.....",
+]
+network = [
+  ".........",
+  "..#####..",
+  ".#.....#.",
+  "#..###..#",
+  "..#...#..",
+  ".#..o..#.",
+  "...ooo...",
+  "....o....",
+  ".........",
+]
+remote = [
+  ".#######.",
+  "#.......#",
+  "#.o.....#",
+  "#..o....#",
+  "#.o.ooo.#",
+  "#.......#",
+  ".#######.",
+  "....#....",
+  "..#####..",
+]
+alerts = [
+  ".##..ooo.",
+  "###.....o",
+  "###..oo.o",
+  "##.....o.",
+  ".##......",
+  "..##..##.",
+  "...######",
+  "....#####",
+  "......##.",
+]
+processes = "list"
+
+[speech.zh]
+caption = "曳尔沐 · 六队副队长"
+hover = "我是曳尔沐，CPU 和内存的读数就交给我吧。"
+waiting = "嘟——嘟——\n等第一组读数哦"
+trouble = "采集信号异常…\n去设置查查吧"
+cpu_hot = "CPU {cpu}%！\n听筒都烫手啦！"
+memory_full = "内存 {memory}%！\n快塞不下留言啦"
+busy = "来电好多呀！\nCPU {cpu}%  内存 {memory}%"
+relaxed = "CPU 才 {cpu}%～\n有空聊两句吗？"
+calm = "嗯，我在听。\nCPU {cpu}%  内存 {memory}%"
+
+[speech.en]
+caption = "{name} · E.T.D 06"
+hover = "It's Elyms! I'll keep an eye on your CPU and memory."
+waiting = "Ring, ring…\nWaiting for data."
+trouble = "Sensor trouble…\nCheck Settings."
+cpu_hot = "CPU at {cpu}%!\nMy phone is hot!"
+memory_full = "RAM at {memory}%!\nMy head's full!"
+busy = "So many calls!\nCPU {cpu}%  RAM {memory}%"
+relaxed = "CPU at {cpu}%\nTime for a chat?"
+calm = "I'm listening.\nCPU {cpu}%  RAM {memory}%"
+
+[speech.ja]
+caption = "第6小隊副隊長 · イェルム"
+hover = "イェルムだよ。CPU とメモリのチェックは任せてね。"
+waiting = "プルルル…\nデータを待ってるよ"
+trouble = "データ取得エラー\n設定を確認してね"
+cpu_hot = "CPU {cpu}%！\n受話器が熱いよ！"
+memory_full = "メモリ {memory}%！\nもうすぐ満杯だよ"
+busy = "電話が鳴りっぱなし！\nCPU {cpu}% メモリ {memory}%"
+relaxed = "CPU は {cpu}%\n少しお話ししない？"
+calm = "うん、聞いてるよ。\nCPU {cpu}% メモリ {memory}%"
+
+[dock]
+top = "solid"
+side = "arc"
+thickness = 5
+show_icons = true
+shadow = false
+background = "#F7F9FD"
+background_transparency = 8
+border_transparency = 20
+border = "#98AFD2"
+track = "#DFE6F0"
+separator = "#B4C5DC"

@@ -41,8 +41,6 @@ pub use instance::{
 };
 /// Starting this executable again with administrator rights.
 pub use native::restart_elevated;
-/// Window icons from the icon resource embedded in the executable.
-pub use native::set_window_icon;
 /// The user's display languages, most preferred first.
 pub use native::ui_languages;
 /// Screen geometry and pointer state for docking the window, in physical pixels.
@@ -60,7 +58,7 @@ pub use sound::play as play_sound;
 /// screenshot, note and quick command shortcuts, and the events the desktop reports.
 pub use tray::{
     attach as attach_tray, balloon as show_balloon, cloak as cloak_window, hide as hide_tray,
-    set_hotkey, set_taskbar_button, show as show_tray, take_events,
+    set_dock_frame, set_hotkey, set_taskbar_button, show as show_tray, take_events,
 };
 
 struct BuiltinFactory {

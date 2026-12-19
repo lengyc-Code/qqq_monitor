@@ -1,0 +1,139 @@
+name = "Momo Bloom"
+name_zh = "蜜桃花园"
+name_ja = "桃の花"
+mascot = "MOMO"
+
+[style]
+dark = false
+radius = 12
+lift = 3.0
+motif = "flower"
+card_padding = 12
+
+[colors]
+page = "#FFF2E9"
+pattern = "#F4D7C6"
+paper = "#FFFCF7"
+well = "#FFF5EE"
+ink = "#492A31"
+muted = "#815C60"
+outline = "#B37970"
+line = "#EED9CE"
+shadow = "#EDC6B9"
+on_primary = "#412028"
+primary = "#FF977F"
+primary_soft = "#FFDFD4"
+accent = "#DD5278"
+accent_soft = "#FFDDE6"
+highlight = "#EEAC37"
+highlight_soft = "#FFECC9"
+secondary = "#419D8B"
+secondary_soft = "#D7F1E6"
+warm = "#EC7726"
+good = "#187560"
+warning = "#A15114"
+error = "#C42847"
+rail = "#40232E"
+rail_panel = "#563340"
+rail_hover = "#714352"
+rail_edge = "#92606B"
+rail_shadow = "#301823"
+rail_text = "#FFF4EE"
+rail_muted = "#EAC1BC"
+band = "#AB585F"
+band_dot = "#DA8C86"
+mark = "#A14633"
+code = "#B3315B"
+link = "#176C64"
+
+[title]
+text = "MOMO"
+subtitle = "QQQ MONITOR"
+font = "mono"
+size = 32
+subtitle_size = 14
+shadow_color = "#A5385A"
+subtitle_color = "#FFD9C5"
+
+[fonts]
+heading_size = 22
+nav_size = 15
+bubble_size = 12
+value_font = "ui"
+value_size = 24
+value_shadow = false
+kicker_font = "mono"
+kicker_size = 13
+axis_size = 13
+section_size = 15
+
+[page_fonts.overview]
+value_size = 27
+heading_size = 24
+
+[page_fonts.dock]
+value_font = "mono"
+value_size = 23
+
+[icons]
+logo = "flower"
+tagline = "heart"
+overview = [
+  ".##...##.",
+  ".#o#.#o#.",
+  ".#o#.#o#.",
+  "..#####..",
+  ".#######.",
+  "##.###.##",
+  "#o##o##o#",
+  ".#######.",
+  "..#####..",
+]
+tools = "clipboard"
+processes = "list"
+
+[speech.zh]
+caption = "花园店员 · {name}"
+hover = "{name} 在照料花园，也在留意 CPU 和内存。"
+waiting = "花店开门啦～\n等我清点一下"
+trouble = "少了一份读数…\n去设置看看吧"
+cpu_hot = "CPU {cpu}%！\n忙得耳朵都竖起来啦"
+memory_full = "内存 {memory}%\n花篮快满啦！"
+busy = "好多花要包呀\nCPU {cpu}%  内存 {memory}%"
+relaxed = "CPU 才 {cpu}%～\n来挑一枝花吧"
+calm = "花儿都好好的\nCPU {cpu}%  内存 {memory}%"
+
+[speech.en]
+caption = "Florist · {name}"
+waiting = "Opening the shop…\nJust a moment!"
+trouble = "Missing a reading…\nCheck Settings?"
+cpu_hot = "CPU at {cpu}%!\nMy ears perked up!"
+memory_full = "RAM at {memory}%\nMy basket is full!"
+busy = "So many bouquets!\nCPU {cpu}%  RAM {memory}%"
+relaxed = "CPU at {cpu}%\nPick a flower?"
+calm = "In full bloom!\nCPU {cpu}%  RAM {memory}%"
+
+[speech.ja]
+caption = "花屋さん · {name}"
+waiting = "お花屋さん開店！\nちょっと待ってね"
+trouble = "データが足りない…\n設定を見てみよう"
+cpu_hot = "CPU {cpu}%！\n耳がピンと立ったよ"
+memory_full = "メモリ {memory}%\nかごがいっぱい！"
+busy = "花束がいっぱい！\nCPU {cpu}% メモリ {memory}%"
+relaxed = "CPU は {cpu}%\nお花を選んでみる？"
+calm = "お花は元気だよ\nCPU {cpu}% メモリ {memory}%"
+
+[dock]
+top = "segments"
+side = "bar"
+segments = 12
+thickness = 4
+shadow = false
+background = "#40232E"
+border = "#ED8794"
+track = "#744351"
+label = "#F8D3CE"
+cpu = "#FFAD8D"
+memory = "#FF86AD"
+gpu = "#FFCF77"
+vram = "#6DD7BE"

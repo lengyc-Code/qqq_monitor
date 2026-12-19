@@ -1,0 +1,135 @@
+name = "Luna Night"
+name_zh = "星夜"
+name_ja = "月夜"
+mascot = "LUNA"
+
+[style]
+dark = true
+radius = 6
+lift = 2.0
+motif = "star"
+card_padding = 12
+
+[colors]
+page = "#111328"
+pattern = "#2C2E51"
+paper = "#1D213B"
+well = "#171B32"
+ink = "#F0EFFD"
+muted = "#B6BDDE"
+outline = "#494F78"
+line = "#353C60"
+shadow = "#090B1B"
+on_primary = "#16162E"
+primary = "#72E4F2"
+primary_soft = "#214153"
+accent = "#C5A1FF"
+accent_soft = "#433460"
+highlight = "#FFCE72"
+highlight_soft = "#4B3A2D"
+secondary = "#83A1FF"
+secondary_soft = "#293B6A"
+warm = "#FF995E"
+good = "#64E2B2"
+warning = "#FFD279"
+error = "#FF829B"
+rail = "#0D0E20"
+rail_panel = "#1B1C39"
+rail_hover = "#332E59"
+rail_edge = "#424572"
+rail_shadow = "#060716"
+rail_text = "#EFEBFF"
+rail_muted = "#AAAED4"
+band = "#48398D"
+band_dot = "#846BC6"
+mark = "#72E4F2"
+code = "#F5B0ED"
+link = "#94B7FF"
+
+[title]
+text = "LUNA"
+subtitle = "QQQ MONITOR"
+font = "pixel"
+size = 28
+subtitle_size = 14
+color = "#ABEDFF"
+subtitle_color = "#C2B7FC"
+shadow_color = "#8461CB"
+
+[fonts]
+heading_size = 23
+nav_size = 14
+bubble_size = 12
+kicker_font = "mono"
+kicker_size = 13
+axis_font = "mono"
+axis_size = 13
+section_size = 15
+
+[page_fonts.processes]
+label_size = 14
+
+[icons]
+logo = "sparkle"
+tagline = "star"
+overview = [
+  "...###...",
+  "..##...o.",
+  ".##...ooo",
+  "##o....o.",
+  "##o......",
+  ".##o....#",
+  ".###oo.##",
+  "..######.",
+  "....##...",
+]
+processes = "list"
+tools = "terminal"
+
+[speech.zh]
+caption = "观星员 · {name}"
+hover = "{name} 正在值夜，留意 CPU 和内存的变化。"
+waiting = "星图展开中…\n等一等读数吧"
+trouble = "有颗星失联了…\n去设置看看吧"
+cpu_hot = "CPU {cpu}%！\n魔法阵快转飞啦"
+memory_full = "内存 {memory}%\n星图快塞满了！"
+busy = "今晚好忙呀！\nCPU {cpu}%  内存 {memory}%"
+relaxed = "CPU 才 {cpu}%～\n一起数星星吧"
+calm = "夜空很平静\nCPU {cpu}%  内存 {memory}%"
+
+[speech.en]
+caption = "Stargazer · {name}"
+waiting = "Charting the sky…\nOne moment!"
+trouble = "A star went dark…\nCheck Settings?"
+cpu_hot = "CPU at {cpu}%!\nMy spell is spinning!"
+memory_full = "RAM at {memory}%\nMy chart is full!"
+busy = "Busy night!\nCPU {cpu}%  RAM {memory}%"
+relaxed = "CPU at {cpu}%\nCount stars with me?"
+calm = "Clear skies!\nCPU {cpu}%  RAM {memory}%"
+
+[speech.ja]
+caption = "星の観測員 · {name}"
+waiting = "星図を広げてるよ…\nちょっと待ってね"
+trouble = "星がひとつ消えた…\n設定を見てみよう"
+cpu_hot = "CPU {cpu}%！\n魔法陣が回りすぎ！"
+memory_full = "メモリ {memory}%\n星図がいっぱい！"
+busy = "今夜は忙しいね\nCPU {cpu}% メモリ {memory}%"
+relaxed = "CPU は {cpu}%\n一緒に星を数えよう"
+calm = "穏やかな夜だね\nCPU {cpu}% メモリ {memory}%"
+
+[dock]
+top = "solid"
+side = "arc"
+thickness = 4
+shadow = false
+background = "#101127"
+border = "#9183D6"
+track = "#363560"
+text = "#F4F3FF"
+label = "#C9C7EB"
+separator = "#585488"
+cpu = "#75E7FA"
+memory = "#C8A2FF"
+gpu = "#FFD577"
+vram = "#88AAFF"
+fps = "#80E6BB"

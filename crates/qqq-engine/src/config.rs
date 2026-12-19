@@ -3,19 +3,48 @@ use directories::ProjectDirs;
 use qqq_domain::{Hotkey, RemoteAuth, RemoteEndpoint, Shortcut};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
 
 /// Screen edge the window docks to as a compact status bar.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum DockEdge {
     Top,
     Left,
     Right,
 }
+
+/// Virtual desktop coordinates in points, with the scale that maps them to
+/// physical pixels. A two-coordinate entry uses the window's initial scale.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct WindowPosition {
+    pub x: f32,
+    pub y: f32,
+    #[serde(default)]
+    pub pixels_per_point: Option<f32>,
+}
+
+impl WindowPosition {
+    pub fn new(x: f32, y: f32, pixels_per_point: f32) -> Self {
+        Self {
+            x,
+            y,
+            pixels_per_point: Some(pixels_per_point),
+        }
+    }
+
+    fn valid(&self) -> bool {
+        let scale = self.pixels_per_point.unwrap_or(1.0);
+        scale > 0.0 && (self.x * scale).is_finite() && (self.y * scale).is_finite()
+    }
+}
+
+/// Folder name of the default theme pack.
+pub const DEFAULT_THEME: &str = "mint";
 
 /// Interface language, saved as a BCP 47 tag.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -267,12 +296,14 @@ impl QuickCommand {
 pub struct AppConfig {
     /// Interface language; `None` follows the system display language at each start.
     pub language: Option<Language>,
+    /// A directory name. Only the UI knows which packs are installed.
+    pub theme: String,
     pub sampling_ms: u64,
     pub history_secs: u64,
     pub animations: bool,
     pub selected_network: Option<String>,
     pub window_size: [f32; 2],
-    pub window_position: Option<[f32; 2]>,
+    pub window_position: Option<WindowPosition>,
     /// Dock a window dragged against the top, left or right screen edge.
     pub edge_docking: bool,
     /// Hide a minimized window in the notification area.
@@ -281,8 +312,12 @@ pub struct AppConfig {
     pub autostart_to_tray: bool,
     /// Edge of the compact status bar; `None` shows the full window.
     pub dock: Option<DockEdge>,
-    /// Outer position of the compact status bar, in points.
-    pub dock_position: Option<[f32; 2]>,
+    /// Last upper-left corner of the mini bar on each edge, in points.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dock_positions: BTreeMap<DockEdge, WindowPosition>,
+    /// Transparency percentages for the mini bar. Unset values follow the current theme.
+    pub dock_background_transparency: Option<u8>,
+    pub dock_border_transparency: Option<u8>,
     /// Count the frames of the application in the foreground.
     pub frame_monitoring: bool,
     /// Shortcut that starts a screenshot from any application, written like `Ctrl+Alt+A`.
@@ -320,6 +355,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             language: None,
+            theme: DEFAULT_THEME.into(),
             sampling_ms: 1000,
             history_secs: 60,
             animations: true,
@@ -330,7 +366,9 @@ impl Default for AppConfig {
             minimize_to_tray: true,
             autostart_to_tray: true,
             dock: None,
-            dock_position: None,
+            dock_positions: BTreeMap::new(),
+            dock_background_transparency: None,
+            dock_border_transparency: None,
             frame_monitoring: false,
             screenshot_hotkey: Hotkey::SCREENSHOT.to_string(),
             screenshot_hotkey_enabled: true,
@@ -351,11 +389,23 @@ impl Default for AppConfig {
 
 impl AppConfig {
     pub fn validate(&self) -> Result<(), Notice> {
+        if self.theme.trim().is_empty()
+            || matches!(self.theme.as_str(), "." | "..")
+            || self.theme.contains(['/', '\\', ':'])
+            || self.theme.chars().any(char::is_control)
+        {
+            return Err(Notice::InvalidValue);
+        }
         if ![500, 1000, 2000].contains(&self.sampling_ms) {
             return Err(Notice::InvalidSampling);
         }
         if ![60, 300, 900].contains(&self.history_secs) {
             return Err(Notice::InvalidHistory);
+        }
+        if self.dock_background_transparency.is_some_and(|v| v > 100)
+            || self.dock_border_transparency.is_some_and(|v| v > 100)
+        {
+            return Err(Notice::InvalidValue);
         }
         if !self
             .window_size
@@ -372,10 +422,14 @@ impl AppConfig {
         {
             return Err(Notice::InvalidWindowSize);
         }
-        if [self.window_position, self.dock_position, self.note_position]
+        if self
+            .window_position
             .iter()
-            .flatten()
-            .any(|p| !p.iter().all(|v| v.is_finite()))
+            .chain(self.dock_positions.values())
+            .any(|p| !p.valid())
+            || self
+                .note_position
+                .is_some_and(|p| !p.into_iter().all(f32::is_finite))
         {
             return Err(Notice::InvalidWindowPosition);
         }
@@ -514,17 +568,33 @@ impl ConfigStore {
                         };
                     }
                     field!(language, Option<Language>);
+                    field!(theme, String);
                     field!(sampling_ms, u64);
                     field!(history_secs, u64);
                     field!(animations, bool);
                     field!(selected_network, Option<String>);
                     field!(window_size, [f32; 2]);
-                    field!(window_position, Option<[f32; 2]>);
+                    field!(window_position, Option<WindowPosition>);
                     field!(edge_docking, bool);
                     field!(minimize_to_tray, bool);
                     field!(autostart_to_tray, bool);
                     field!(dock, Option<DockEdge>);
-                    field!(dock_position, Option<[f32; 2]>);
+                    field!(dock_positions, BTreeMap<DockEdge, WindowPosition>);
+                    // A single saved position belongs to the edge active at shutdown.
+                    if let Some(edge) = config.dock
+                        && let Some(position) = table.get("dock_position")
+                        && !config.dock_positions.contains_key(&edge)
+                    {
+                        match position.clone().try_into::<WindowPosition>() {
+                            Ok(at) if at.valid() => {
+                                config.dock_positions.insert(edge, at);
+                            }
+                            Ok(_) => warning = Some(Notice::InvalidWindowPosition),
+                            Err(_) => warning = Some(Notice::InvalidType),
+                        }
+                    }
+                    field!(dock_background_transparency, Option<u8>);
+                    field!(dock_border_transparency, Option<u8>);
                     field!(frame_monitoring, bool);
                     field!(screenshot_hotkey, String);
                     field!(screenshot_hotkey_enabled, bool);

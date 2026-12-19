@@ -9,7 +9,7 @@
 2. 运行 fmt、Clippy 与 Release 测试。
 3. 以静态链接的 C 运行库构建 x86_64-pc-windows-msvc Release 版，确认程序不依赖 VC++
    运行库，并运行冒烟测试。
-4. 把程序、LICENSE、字体许可与三份 README 打包为
+4. 把程序、主题包、三语 README、文档和图片、LICENSE 与字体许可打包为
    target\dist\v<版本>\qqq_monitor-v<版本>-x86_64-pc-windows-msvc.zip，并生成 SHA256SUMS.txt。
 5. 推送 main 与附注标签 v<版本>，创建 Release 并上传 ZIP 与 SHA256SUMS.txt。
 
@@ -134,16 +134,55 @@ try {
     if (Test-Path $output) { Remove-Item $output -Recurse -Force }
     $stage = Join-Path $output $name
     New-Item -ItemType Directory -Path $stage | Out-Null
-    Copy-Item $exe, 'LICENSE', 'README.md', 'README.zh-CN.md', 'README.ja.md' $stage
-    Copy-Item 'crates\qqq-ui\assets\fonts\LICENSE.txt' (Join-Path $stage 'LICENSE-NotoSansCJK.txt')
+    Copy-Item -LiteralPath $exe, 'LICENSE' -Destination $stage
+    # Keep relative links usable when reading the extracted documentation offline.
+    $fontLicense = 'crates/qqq-ui/assets/fonts/LICENSE.txt'
+    Copy-Item -LiteralPath $fontLicense -Destination (Join-Path $stage 'LICENSE-NotoSansCJK.txt')
+    foreach ($readme in 'README.md', 'README.zh-CN.md', 'README.ja.md') {
+        $text = [IO.File]::ReadAllText((Join-Path $Root $readme), [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText((Join-Path $stage $readme),
+            $text.Replace($fontLicense, 'LICENSE-NotoSansCJK.txt'), [Text.UTF8Encoding]::new($false))
+    }
+    $docs = Join-Path $stage 'docs'
+    $images = Join-Path $docs 'images'
+    New-Item -ItemType Directory -Path $images | Out-Null
+    Copy-Item -LiteralPath 'docs\ARCHITECTURE.md', 'docs\TECHNICAL_PLAN.md', 'docs\IMPLEMENTATION_PLAN.md' -Destination $docs
+    Copy-Item -LiteralPath 'docs\images\icon.png', 'docs\images\theme-icons.png', 'docs\images\mascot-moods.png' -Destination $images
+    foreach ($language in 'en', 'zh-CN', 'ja') {
+        foreach ($view in 'overview', 'remote', 'dock-top', 'dock-right') {
+            Copy-Item -LiteralPath "docs\images\$view.$language.png" -Destination $images
+        }
+    }
+    # Ship the project packs and their guide. Other local packs belong to this installation.
+    foreach ($pack in 'mint', 'elyms', 'luna', 'momo') {
+        $destination = Join-Path $stage "themes\$pack"
+        New-Item -ItemType Directory -Path $destination | Out-Null
+        Copy-Item -LiteralPath "themes\$pack\theme.toml", "themes\$pack\mascot.png", "themes\$pack\window.ico" -Destination $destination
+        if (Test-Path -LiteralPath "themes\$pack\about.png") {
+            Copy-Item -LiteralPath "themes\$pack\about.png" -Destination $destination
+        }
+        foreach ($folder in 'icons', 'fonts') {
+            $source = "themes\$pack\$folder"
+            if (Test-Path -LiteralPath $source -PathType Container) {
+                $assetDir = Join-Path $destination $folder
+                New-Item -ItemType Directory -Path $assetDir | Out-Null
+                $extensions = if ($folder -eq 'icons') { '.png' } else { '.ttf', '.otf', '.txt' }
+                Get-ChildItem -LiteralPath $source -File |
+                    Where-Object { $_.Extension -in $extensions } |
+                    Copy-Item -Destination $assetDir
+            }
+        }
+    }
+    Copy-Item -LiteralPath 'themes\README.md' -Destination (Join-Path $stage 'themes')
     $zip = Join-Path $output "$name.zip"
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        foreach ($file in Get-ChildItem $stage -File) {
+        foreach ($file in Get-ChildItem -LiteralPath $stage -File -Recurse) {
             # Entry names use forward slashes, which every unzip tool reads as folders.
+            $relative = $file.FullName.Substring($stage.Length + 1).Replace('\', '/')
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName,
-                "$name/$($file.Name)", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+                "$name/$relative", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
         }
     }
     finally {

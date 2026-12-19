@@ -2,10 +2,10 @@
 //! desktop reports back. The starting program fills in the functions; points are in
 //! physical pixels of the virtual screen. The functions act on the GUI thread.
 
-use qqq_domain::{Clip, CommandSound, DesktopEvent, Hotkey, Reason, ShellSession, Shortcut};
-
-/// Rectangle edges as `[left, top, right, bottom]`.
-pub type Edges = [f32; 4];
+use qqq_domain::{
+    CaptureColors, CaptureFont, Clip, CommandSound, DesktopEvent, Hotkey, MonitorGeometry, Reason,
+    ShellSession, Shortcut,
+};
 
 /// Starts a PowerShell session with a script, a window title, whether it shows a window, and
 /// a working directory, empty for the user's profile folder.
@@ -31,8 +31,8 @@ pub struct Desktop {
 /// Monitors, the pointer and the windows of other applications, for docking.
 #[derive(Clone, Copy)]
 pub struct Display {
-    /// Bounds and work area of the monitor nearest to a point.
-    pub monitor_at: fn([f32; 2]) -> Option<(Edges, Edges)>,
+    /// Bounds, work area and scale of the monitor nearest to a point.
+    pub monitor_at: fn([f32; 2]) -> Option<MonitorGeometry>,
     /// Whether a point lies on any monitor.
     pub covers: fn([f32; 2]) -> bool,
     /// Whether a mouse button is held, including while the system moves the window.
@@ -59,6 +59,9 @@ pub struct Shell {
     /// Shows or removes the taskbar button of the visible window; `false` while the window
     /// has not appeared yet.
     pub taskbar_button: fn(bool) -> bool,
+    /// Refreshes the transparent mini bar surface or restores the normal system frame.
+    /// Returns false until the mini bar is visible.
+    pub dock_frame: fn(bool) -> bool,
     /// Cloaks or reveals the application window: the compositor draws nothing of a cloaked
     /// window, whose visibility stays as it is.
     pub cloak: fn(bool),
@@ -71,7 +74,7 @@ pub struct Input {
     pub set_hotkey: fn(Shortcut, Option<Hotkey>) -> Result<(), Reason>,
     /// Freezes the screen for the user to select a region, showing this hint; the outcome
     /// arrives as an event.
-    pub start_capture: fn(&str) -> Result<(), Reason>,
+    pub start_capture: fn(&str, CaptureColors, CaptureFont<'_>) -> Result<(), Reason>,
     /// Starts or stops following the clipboard, whose changes arrive as events; starting
     /// counts the current content as a change. Content the application puts there itself
     /// arrives as no event.

@@ -1,0 +1,47 @@
+name = "Mint Pixel"
+name_zh = "薄荷像素"
+name_ja = "ミント"
+mascot = "MINT"
+
+[style]
+dark = false
+radius = 0
+lift = 4.0
+motif = "sparkle"
+card_padding = 12
+
+[colors]
+page = "#EEF8FA"
+pattern = "#D4EDF2"
+paper = "#FFFFFF"
+well = "#F6FBFC"
+ink = "#1E2230"
+muted = "#5E6A7D"
+outline = "#1E2230"
+line = "#D8EBF0"
+shadow = "#BADCE5"
+on_primary = "#1E2230"
+primary = "#22B8CF"
+primary_soft = "#D3F3F8"
+accent = "#FF4F8B"
+accent_soft = "#FFDEEA"
+highlight = "#F2B630"
+highlight_soft = "#FFF0C8"
+secondary = "#4084F0"
+secondary_soft = "#DBE9FF"
+warm = "#FF8A3D"
+good = "#0E806E"
+warning = "#AC590A"
+error = "#D0284F"
+rail = "#1B1E2B"
+rail_panel = "#282D40"
+rail_hover = "#343C56"
+rail_edge = "#46506C"
+rail_shadow = "#0C0D14"
+rail_text = "#E8F6F8"
+rail_muted = "#8FA3B5"
+band = "#1F5C70"
+band_dot = "#30849A"
+mark = "#18788A"
+code = "#B8245C"
+link = "#2462C8"

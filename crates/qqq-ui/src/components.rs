@@ -161,15 +161,20 @@ pub fn alert_device_name(device: &DeviceDescriptor, host: Option<&str>) -> Strin
         None => name,
     }
 }
-pub fn state_label(view: &MonitorView, reading: Option<&MetricReading>) -> (&'static str, Color32) {
+fn state_label(
+    ui: &egui::Ui,
+    view: &MonitorView,
+    reading: Option<&MetricReading>,
+) -> (&'static str, Color32) {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     match reading.map(|r| r.effective_state(view.now)) {
-        Some(SampleState::Ready) => (t.state_ready, theme::GOOD),
-        Some(SampleState::Stale) => (t.state_stale, theme::WARNING),
-        Some(SampleState::Failed) => (t.state_failed, theme::ERROR),
-        Some(SampleState::Unsupported) => (t.state_unsupported, theme::MUTED),
-        Some(SampleState::Offline) => (t.state_offline, theme::MUTED),
-        _ => (t.state_waiting, theme::MUTED),
+        Some(SampleState::Ready) => (t.state_ready, skin.good),
+        Some(SampleState::Stale) => (t.state_stale, skin.warning),
+        Some(SampleState::Failed) => (t.state_failed, skin.error),
+        Some(SampleState::Unsupported) => (t.state_unsupported, skin.muted),
+        Some(SampleState::Offline) => (t.state_offline, skin.muted),
+        _ => (t.state_waiting, skin.muted),
     }
 }
 
@@ -182,7 +187,7 @@ pub fn metric_status(ui: &mut egui::Ui, view: &MonitorView, key: &MetricKey) {
         return;
     }
     let t = i18n::t();
-    let (status, color) = state_label(view, Some(reading));
+    let (status, color) = state_label(ui, view, Some(reading));
     let mut message = status.to_string();
     if let Some(at) = reading.last_success {
         message.push_str(&format!(
@@ -194,30 +199,40 @@ pub fn metric_status(ui: &mut egui::Ui, view: &MonitorView, key: &MetricKey) {
     if let Some(reason) = &reading.reason {
         message.push_str(&format!(" · {}", i18n::reason(reason)));
     }
-    ui.label(RichText::new(message).size(11.0).color(color));
+    ui.label(
+        RichText::new(message)
+            .font(theme::typefaces(ui).small.clone())
+            .color(color),
+    );
 }
 
 /// Square pixel dot followed by the reading state; meant for right-to-left rows. Without
 /// room for the text, the dot alone shows the state in its tooltip.
 pub fn status_badge(ui: &mut egui::Ui, view: &MonitorView, reading: Option<&MetricReading>) {
-    let (status, color) = state_label(view, reading);
+    let fonts = theme::typefaces(ui);
+    let (status, color) = state_label(ui, view, reading);
     ui.spacing_mut().item_spacing.x = 4.0;
     let dot = pixel::unit(ui.ctx(), 2.0) * 3.0;
-    if ui.available_width() >= label_width(ui, &[status], 11.0) + 4.0 + dot {
-        ui.label(RichText::new(status).size(11.0).color(color));
+    if ui.available_width() >= label_width(ui, &[status], fonts.small.clone()) + 4.0 + dot {
+        ui.label(RichText::new(status).font(fonts.small.clone()).color(color));
         pixel_dot(ui, color);
     } else {
         pixel_dot(ui, color).on_hover_text(status);
     }
 }
 
-/// Width of the widest label at `size`, for a column of labels that shares one width.
-pub fn label_width(ui: &egui::Ui, labels: &[&str], size: f32) -> f32 {
+pub fn body_width(ui: &egui::Ui, labels: &[&str]) -> f32 {
+    label_width(ui, labels, egui::TextStyle::Body.resolve(ui.style()))
+}
+
+/// Width of the widest label in the chosen font, for a column of labels that shares one width.
+pub fn label_width(ui: &egui::Ui, labels: &[&str], font: FontId) -> f32 {
+    let skin = theme::current(ui.ctx());
     labels
         .iter()
         .map(|label| {
             ui.painter()
-                .layout_no_wrap(label.to_string(), FontId::proportional(size), theme::INK)
+                .layout_no_wrap(label.to_string(), font.clone(), skin.ink)
                 .size()
                 .x
         })
@@ -263,23 +278,29 @@ pub fn tag(
     text: &str,
     tone: theme::Tone,
 ) -> egui::Response {
+    let skin = theme::current(ui.ctx());
     let ctx = ui.ctx().clone();
-    let galley =
-        ui.painter()
-            .layout_no_wrap(text.to_owned(), FontId::proportional(13.0), theme::INK);
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        theme::typefaces(ui).label.clone(),
+        skin.ink,
+    );
     let icon_unit = pixel::unit(&ctx, 1.5);
     let icon_width = if icon.is_some() {
         9.0 * icon_unit + 6.0
     } else {
         0.0
     };
-    let size = vec2(galley.size().x + icon_width + 18.0, 24.0);
+    let size = vec2(
+        galley.size().x + icon_width + 18.0,
+        24.0_f32.max(galley.size().y + 4.0),
+    );
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let mut shapes = vec![pixel::panel(&ctx, rect, tone.soft, theme::INK, None)];
+    let mut shapes = vec![skin.panel(&ctx, rect, tone.soft, skin.outline, None)];
     let mut x = rect.left() + 9.0;
     if let Some(icon) = icon {
         let origin = pixel::snap(&ctx, pos2(x, rect.center().y - 4.5 * icon_unit));
-        pixel::icon_shapes(&mut shapes, origin, icon_unit, icon, theme::INK, tone.main);
+        pixel::icon_shapes(&mut shapes, origin, icon_unit, icon, skin.ink, tone.main);
         x += icon_width;
     }
     let painter = ui.painter();
@@ -287,7 +308,7 @@ pub fn tag(
     painter.galley(
         pos2(x, rect.center().y - galley.size().y / 2.0),
         galley,
-        theme::INK,
+        skin.ink,
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
     response
@@ -295,20 +316,33 @@ pub fn tag(
 
 /// Section heading with a pixel icon and an optional muted hint.
 pub fn section_title(ui: &mut egui::Ui, icon: &pixel::Icon, title: &str, hint: &str) {
+    let fonts = theme::typefaces(ui);
+    let skin = theme::current(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        pixel::icon(ui, icon, 1.5, theme::INK, theme::PINK);
-        ui.label(RichText::new(title).size(theme::SECTION_TITLE).strong());
+        pixel::icon(ui, icon, 1.5, skin.ink, skin.accent.main);
+        ui.label(RichText::new(title).font(fonts.section.clone()).strong());
         if !hint.is_empty() {
-            ui.label(RichText::new(hint).size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(hint)
+                    .font(fonts.detail.clone())
+                    .color(skin.muted),
+            );
         }
     });
 }
 
-/// Large bitmap-font number, sized so that `template` would still fit.
+/// Large metric number, sized so that `template` would still fit.
 pub fn big_value(ui: &mut egui::Ui, text: &str, shadow: Color32, template: &str) -> egui::Response {
-    let unit = pixel::fitting_unit(ui.ctx(), template, ui.available_width(), &[3.0, 2.0]);
-    pixel::label(ui, text, unit, theme::INK, pixel::Effect::Drop(shadow))
+    let skin = theme::current(ui.ctx());
+    let fonts = theme::typefaces(ui);
+    fonts.value.label(
+        ui,
+        text,
+        template,
+        skin.ink,
+        fonts.value_shadow.then(|| skin.value_shadow(shadow)),
+    )
 }
 
 /// Overview-style metric card: big current value, a detail line and the last minute as pixel bars.
@@ -324,6 +358,7 @@ pub struct MetricCard<'a> {
 
 impl MetricCard<'_> {
     pub fn show(&self, ui: &mut egui::Ui, view: &MonitorView, clickable: bool) -> egui::Response {
+        let skin = theme::current(ui.ctx());
         let key = self.series[0].0;
         let reading = view.metrics.get(key);
         let mut card = theme::card();
@@ -345,7 +380,11 @@ impl MetricCard<'_> {
                 self.tone.main,
                 self.template,
             );
-            ui.label(RichText::new(&self.detail).size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(&self.detail)
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
+            );
             mini_bars(ui, view, self.series, 34.0);
             metric_status(ui, view, key);
         })
@@ -353,23 +392,31 @@ impl MetricCard<'_> {
     }
 }
 
-/// Compact card with a big pixel value, a muted detail line and an optional usage bar.
+/// Compact card with a big metric value, a muted detail line and an optional usage bar.
 pub fn stat_card(
     ui: &mut egui::Ui,
     heading: (&pixel::Icon, &str, theme::Tone),
     value: &str,
     detail: &str,
-    bar: Option<(f64, Color32)>,
+    bar: Option<(f64, theme::MeterPaint)>,
 ) -> egui::Response {
+    let skin = theme::current(ui.ctx());
     let (icon, title, tone) = heading;
     theme::card()
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             tag(ui, Some(icon), title, tone);
             big_value(ui, value, tone.main, BYTES_TEMPLATE);
-            ui.add(egui::Label::new(RichText::new(detail).size(12.0).color(theme::MUTED)).wrap());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(detail)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.muted),
+                )
+                .wrap(),
+            );
             match bar {
-                Some((percent, color)) => segment_bar(ui, Some(percent), color, 16.0),
+                Some((percent, paint)) => progress_bar(ui, Some(percent), paint),
                 None => ui.add_space(16.0),
             }
         })
@@ -384,6 +431,7 @@ pub fn mini_bars(
     series: &[(&MetricKey, Color32)],
     height: f32,
 ) {
+    let skin = theme::current(ui.ctx());
     const WINDOW: f64 = 60.0;
     let ctx = ui.ctx().clone();
     let unit = pixel::unit(&ctx, 2.0);
@@ -437,7 +485,7 @@ pub fn mini_bars(
         shapes.push(egui::Shape::rect_filled(
             egui::Rect::from_min_size(pos2(x, axis), vec2(unit, unit)),
             0.0,
-            theme::LINE,
+            skin.line,
         ));
         for (index, ((_, color), values)) in series.iter().zip(&buckets).enumerate().take(2) {
             let Some(value) = values[column].filter(|v| *v > 0.0) else {
@@ -461,38 +509,19 @@ pub fn mini_bars(
     ui.painter().extend(shapes);
 }
 
-/// HP-style segmented bar for a percentage; unknown values draw an empty bar.
-pub fn segment_bar(ui: &mut egui::Ui, percent: Option<f64>, color: Color32, height: f32) {
-    let ctx = ui.ctx().clone();
-    let unit = pixel::unit(&ctx, 2.0);
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    let rect = pixel::snap_rect(&ctx, rect);
-    let mut shapes = vec![pixel::panel(&ctx, rect, theme::WELL, theme::INK, None)];
-    let inner = rect.shrink(unit * 2.0);
-    let segments = ((inner.width() / (unit * 5.0)).floor() as usize).clamp(8, 40);
-    let gap = unit;
-    let width = (inner.width() - gap * (segments - 1) as f32) / segments as f32;
-    let lit = percent
-        .map(|p| (p / 100.0 * segments as f64).ceil() as usize)
-        .unwrap_or(0)
-        .min(segments);
-    for index in 0..segments {
-        let left = pixel::snap(&ctx, pos2(inner.left() + index as f32 * (width + gap), 0.0)).x;
-        let right = pixel::snap(&ctx, pos2(left + width, 0.0)).x;
-        let segment = egui::Rect::from_x_y_ranges(left..=right, inner.y_range());
-        shapes.push(egui::Shape::rect_filled(
-            segment,
-            0.0,
-            if index < lit { color } else { theme::LINE },
-        ));
-        if index < lit {
-            // One-pixel highlight on top of each lit segment.
-            shapes.push(egui::Shape::rect_filled(
-                egui::Rect::from_min_size(segment.min, vec2(segment.width(), unit)),
-                0.0,
-                theme::lerp(color, Color32::WHITE, 0.45),
-            ));
+/// Percentage meter with a fixed layout height. An unknown value leaves the track empty.
+pub fn progress_bar(ui: &mut egui::Ui, percent: Option<f64>, paint: theme::MeterPaint) {
+    let skin = theme::current(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+    let share = percent.unwrap_or_default() / 100.0;
+    let mut shapes = Vec::new();
+    match skin.progress {
+        theme::BarStyle::Solid => {
+            let track = pixel::snap_rect(ui.ctx(), rect.shrink2(vec2(0.0, 4.0)));
+            paint.strip(&mut shapes, track, share as f32, skin.line);
+        }
+        theme::BarStyle::Segments => {
+            segmented_bar(ui.ctx(), &mut shapes, rect, share, paint.tip(), &skin);
         }
     }
     ui.painter().extend(shapes);
@@ -507,15 +536,60 @@ pub fn segment_bar(ui: &mut egui::Ui, percent: Option<f64>, color: Color32, heig
     }
 }
 
+fn segmented_bar(
+    ctx: &egui::Context,
+    shapes: &mut Vec<egui::Shape>,
+    rect: egui::Rect,
+    share: f64,
+    color: Color32,
+    skin: &theme::Theme,
+) {
+    let unit = pixel::unit(ctx, 2.0);
+    let rect = pixel::snap_rect(ctx, rect);
+    shapes.push(skin.panel(ctx, rect, skin.well, skin.outline, None));
+    let inner = rect.shrink(unit * 2.0);
+    let segments = ((inner.width() / (unit * 5.0)).floor() as usize).clamp(8, 40);
+    let gap = unit;
+    let width = (inner.width() - gap * (segments - 1) as f32) / segments as f32;
+    let lit = (share * segments as f64).ceil() as usize;
+    for index in 0..segments {
+        let left = pixel::snap(ctx, pos2(inner.left() + index as f32 * (width + gap), 0.0)).x;
+        let right = pixel::snap(ctx, pos2(left + width, 0.0)).x;
+        let segment = egui::Rect::from_x_y_ranges(left..=right, inner.y_range());
+        shapes.push(egui::Shape::rect_filled(
+            segment,
+            0.0,
+            if index < lit { color } else { skin.line },
+        ));
+        if index < lit {
+            // One-pixel highlight on top of each lit segment.
+            shapes.push(egui::Shape::rect_filled(
+                egui::Rect::from_min_size(segment.min, vec2(segment.width(), unit)),
+                0.0,
+                theme::lerp(color, skin.rail_text, 0.45),
+            ));
+        }
+    }
+}
+
 /// Right-to-left legend of the heat colors used by [`heat_tile`].
 pub fn heat_legend(ui: &mut egui::Ui) {
+    let skin = theme::current(ui.ctx());
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
-        ui.label(RichText::new("100%").size(11.0).color(theme::MUTED));
+        ui.label(
+            RichText::new("100%")
+                .font(theme::typefaces(ui).small.clone())
+                .color(skin.muted),
+        );
         for level in [100.0, 75.0, 50.0, 25.0, 0.0] {
-            swatch(ui, theme::core_fill(level));
+            swatch(ui, skin.core_fill(level));
         }
-        ui.label(RichText::new("0%").size(11.0).color(theme::MUTED));
+        ui.label(
+            RichText::new("0%")
+                .font(theme::typefaces(ui).small.clone())
+                .color(skin.muted),
+        );
     });
 }
 
@@ -529,10 +603,11 @@ pub fn primary_gpu(view: &MonitorView) -> Option<&DeviceDescriptor> {
 }
 
 pub fn swatch(ui: &mut egui::Ui, color: Color32) {
+    let skin = theme::current(ui.ctx());
     let unit = pixel::unit(ui.ctx(), 2.0);
     let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(unit * 5.0), Sense::hover());
     let rect = pixel::snap_rect(ui.ctx(), rect);
-    ui.painter().rect_filled(rect, 0.0, theme::INK);
+    ui.painter().rect_filled(rect, 0.0, skin.ink);
     ui.painter().rect_filled(rect.shrink(unit), 0.0, color);
 }
 
@@ -547,10 +622,12 @@ pub fn history_chart(
     series: &[(&MetricKey, &str, Color32)],
     height: f32,
 ) -> egui::Response {
+    let fonts = theme::typefaces(ui);
+    let skin = theme::current(ui.ctx());
     theme::card()
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(title).size(theme::SECTION_TITLE).strong());
+                ui.label(RichText::new(title).font(fonts.section.clone()).strong());
                 // Legend with current values instead of an overlay covering the newest data.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     for (key, label, color) in series.iter().rev() {
@@ -560,36 +637,49 @@ pub fn history_chart(
                                 view.metrics.get(*key).and_then(|r| r.value),
                                 unit,
                             ))
-                            .size(12.0)
+                            .font(fonts.detail.clone())
                             .strong(),
                         );
-                        ui.label(RichText::new(*label).size(12.0).color(theme::MUTED));
+                        ui.label(
+                            RichText::new(*label)
+                                .font(fonts.detail.clone())
+                                .color(skin.muted),
+                        );
                         swatch(ui, *color);
                         ui.add_space(8.0);
                     }
                 });
             });
+            let axis = fonts.axis.clone();
             let mut plot = Plot::new(id)
                 .width(ui.available_width())
                 .height(height)
                 .show_background(false)
-                .grid_color(theme::LINE)
+                .grid_color(skin.line)
                 .grid_spacing(egui::Rangef::new(45.0, 180.0))
-                .cursor_color(theme::PINK)
+                .cursor_color(skin.accent.main)
                 .include_y(0.0)
                 .include_x(-(range as f64))
                 .include_x(0.0)
                 .allow_drag(false)
                 .allow_zoom(false)
                 .allow_scroll(false)
-                .x_axis_formatter(|mark, _| {
-                    if mark.value.abs() < 0.5 {
-                        i18n::t().now.into()
-                    } else {
-                        format!("{:.0}s", mark.value)
-                    }
-                })
-                .y_axis_formatter(move |mark, _| format_value(Some(mark.value), unit))
+                .custom_x_axes(vec![
+                    egui_plot::AxisHints::new_x()
+                        .tick_label_font(axis.clone())
+                        .formatter(|mark, _| {
+                            if mark.value.abs() < 0.5 {
+                                i18n::t().now.into()
+                            } else {
+                                format!("{:.0}s", mark.value)
+                            }
+                        }),
+                ])
+                .custom_y_axes(vec![
+                    egui_plot::AxisHints::new_y()
+                        .tick_label_font(axis)
+                        .formatter(move |mark, _| format_value(Some(mark.value), unit)),
+                ])
                 .label_formatter(move |position| match position {
                     HoverPosition::NearDataPoint {
                         plot_name,
@@ -637,8 +727,8 @@ pub fn history_chart(
             }) {
                 ui.label(
                     RichText::new(i18n::t().chart_waiting)
-                        .size(12.0)
-                        .color(theme::MUTED),
+                        .font(fonts.detail.clone())
+                        .color(skin.muted),
                 );
             }
         })
@@ -655,18 +745,26 @@ pub fn info_row(
     label_width: f32,
     value: &str,
 ) {
+    let fonts = theme::typefaces(ui);
+    let skin = theme::current(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        pixel::icon(ui, icon, 1.5, theme::INK, tone.main);
+        pixel::icon(ui, icon, 1.5, skin.ink, tone.main);
         ui.add_sized(
             [label_width, 18.0],
-            egui::Label::new(RichText::new(label).size(12.0).color(theme::MUTED)),
+            egui::Label::new(
+                RichText::new(label)
+                    .font(fonts.detail.clone())
+                    .color(skin.muted),
+            ),
         );
-        ui.add(egui::Label::new(RichText::new(value).size(13.0)).truncate());
+        ui.add(egui::Label::new(RichText::new(value).font(fonts.label.clone())).truncate());
     });
 }
 
 pub fn device_details(ui: &mut egui::Ui, view: &MonitorView, device: &str, show_name: bool) {
+    let fonts = theme::typefaces(ui);
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     if let Some(device) = view.devices.get(device) {
         ui.vertical(|ui| {
@@ -676,15 +774,15 @@ pub fn device_details(ui: &mut egui::Ui, view: &MonitorView, device: &str, show_
                     if show_name {
                         ui.label(
                             RichText::new(device_name(device))
-                                .size(theme::SECTION_TITLE)
+                                .font(fonts.section.clone())
                                 .strong(),
                         );
                     }
                     if !device.online {
                         ui.label(
                             RichText::new(t.device_offline)
-                                .size(12.0)
-                                .color(theme::MUTED),
+                                .font(fonts.detail.clone())
+                                .color(skin.muted),
                         );
                     }
                 });
@@ -695,14 +793,14 @@ pub fn device_details(ui: &mut egui::Ui, view: &MonitorView, device: &str, show_
                     let label = (t.detail)(key).unwrap_or(key);
                     let mut text = egui::text::LayoutJob::default();
                     for (part, color) in [
-                        (format!("{label}  "), theme::MUTED),
-                        (i18n::detail_value(key, value).to_owned(), theme::INK),
+                        (format!("{label}  "), skin.muted),
+                        (i18n::detail_value(key, value).to_owned(), skin.ink),
                     ] {
                         text.append(
                             &part,
                             0.0,
                             egui::TextFormat {
-                                font_id: egui::FontId::proportional(12.0),
+                                font_id: fonts.detail.clone(),
                                 color,
                                 ..Default::default()
                             },
@@ -776,7 +874,7 @@ pub fn device_picker(
         .inner
 }
 
-/// Capacity card of a volume: usage in the bitmap font, a segmented bar, free and total
+/// Capacity card of a volume: usage in the metric font, a segmented bar, free and total
 /// space, and `subtitle` below; `hover` explains the card.
 pub fn volume_card(
     ui: &mut egui::Ui,
@@ -785,6 +883,7 @@ pub fn volume_card(
     subtitle: &str,
     hover: &str,
 ) {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     let usage = view.value(&volume.id, "usage");
     let response = theme::card()
@@ -793,45 +892,62 @@ pub fn volume_card(
             ui.horizontal(|ui| {
                 // A long mount point keeps its end, which names the volume best.
                 let name = device_name(volume);
-                let usage_width = pixel::text_size("100.0%", pixel::unit(ui.ctx(), 2.0)).x + 12.0;
+                let fonts = theme::typefaces(ui);
+                let mut compact = fonts.value.clone();
+                compact.font.size *= 2.0 / 3.0;
+                let usage_width = compact
+                    .layout(
+                        ui,
+                        "100.0%",
+                        "",
+                        compact.font.size,
+                        vec2(ui.available_width(), f32::INFINITY),
+                        skin.ink,
+                    )
+                    .size()
+                    .x
+                    + 12.0;
                 let room = ui.available_width() - usage_width - 9.0 * 1.5 - 32.0;
-                let shown = fit_end(ui, &name, 13.0, room);
-                let response = tag(ui, Some(&pixel::ICON_DISK), &shown, theme::DISK);
+                let shown = fit_end(ui, &name, fonts.label.clone(), room);
+                let response = tag(ui, Some(&pixel::ICON_DISK), &shown, skin.highlight);
                 if shown != name {
                     response.on_hover_text(&name);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if volume.online {
-                        pixel::label(
+                        compact.label(
                             ui,
                             &format_value(usage, Unit::Percent),
-                            2.0,
-                            theme::INK,
-                            pixel::Effect::Plain,
+                            "100.0%",
+                            skin.ink,
+                            None,
                         );
                     } else {
                         ui.label(
                             RichText::new(t.state_offline)
-                                .size(12.0)
-                                .color(theme::MUTED),
+                                .font(theme::typefaces(ui).detail.clone())
+                                .color(skin.muted),
                         );
                     }
                 });
             });
-            segment_bar(
+            progress_bar(
                 ui,
                 usage,
-                theme::level_color(usage.unwrap_or(0.0), theme::GOLD),
-                16.0,
+                skin.load_meter(usage.unwrap_or(0.0), skin.highlight.main),
             );
             ui.label(
                 RichText::new((t.volume_space)(
                     &format_value(view.value(&volume.id, "available"), Unit::Bytes),
                     &format_value(view.value(&volume.id, "total"), Unit::Bytes),
                 ))
-                .size(12.0),
+                .font(theme::typefaces(ui).detail.clone()),
             );
-            ui.label(RichText::new(subtitle).size(11.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(subtitle)
+                    .font(theme::typefaces(ui).small.clone())
+                    .color(skin.muted),
+            );
             metric_status(ui, view, &MetricKey::new(&volume.id, "usage"));
         })
         .response;
@@ -840,9 +956,9 @@ pub fn volume_card(
     }
 }
 
-/// `text`, or its longest end after an ellipsis, that fits `width` at `size`.
-pub fn fit_end(ui: &egui::Ui, text: &str, size: f32, width: f32) -> String {
-    let fits = |text: &str| label_width(ui, &[text], size) <= width;
+/// `text`, or its longest end after an ellipsis, that fits the available width in the chosen font.
+pub fn fit_end(ui: &egui::Ui, text: &str, font: FontId, width: f32) -> String {
+    let fits = |text: &str| label_width(ui, &[text], font.clone()) <= width;
     if fits(text) {
         return text.into();
     }
@@ -865,7 +981,7 @@ pub fn detail<'a>(device: &'a DeviceDescriptor, key: &str) -> Option<&'a str> {
 }
 
 /// Clickable pixel tile whose heat-colored level rises with a load; `label`
-/// sits top left in the bitmap font when it can, the value bottom right.
+/// sits at the top left, the value bottom right.
 pub fn heat_tile(
     ui: &mut egui::Ui,
     label: &str,
@@ -873,6 +989,7 @@ pub fn heat_tile(
     value: Option<f64>,
     selected: bool,
 ) -> egui::Response {
+    let skin = theme::current(ui.ctx());
     let ctx = ui.ctx().clone();
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
     let text = format_value(value, Unit::Percent);
@@ -887,7 +1004,8 @@ pub fn heat_tile(
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let lift = pixel::unit(&ctx, 3.0);
+    let depth = skin.lift.min(3.0);
+    let lift = skin.shadow_offset(&ctx, depth);
     let border = pixel::unit(&ctx, 2.0);
     let small = pixel::unit(&ctx, 1.5);
     let face = pixel::snap_rect(
@@ -896,52 +1014,59 @@ pub fn heat_tile(
     );
     let hovered = response.hovered() || response.has_focus();
     let shadow = if selected {
-        theme::PINK
+        skin.accent.main
     } else if hovered {
-        theme::PINK_SOFT
+        skin.accent.soft
     } else {
-        theme::SHADOW
+        skin.shadow
     };
-    let mut shapes = vec![pixel::panel(
+    let mut shapes = vec![skin.panel(
         &ctx,
         face,
-        theme::PAPER,
-        if selected { theme::PINK } else { theme::INK },
-        Some((shadow, 3.0)),
+        skin.paper,
+        if selected {
+            skin.accent.main
+        } else {
+            skin.outline
+        },
+        Some((shadow, depth)),
     )];
     let inner = face.shrink(border);
     if let Some(value) = value.filter(|v| *v > 0.0) {
         let height = (inner.height() * (value / 100.0).min(1.0) as f32 / border).ceil() * border;
         shapes.push(egui::Shape::rect_filled(
             egui::Rect::from_min_max(pos2(inner.left(), inner.bottom() - height), inner.max),
-            0.0,
-            theme::core_fill(value),
+            skin.radius.saturating_sub(2).min((height * 0.5) as u8),
+            skin.core_fill(value),
         ));
     }
     let corner = pixel::snap(&ctx, inner.min + vec2(6.0, 6.0));
-    if pixel::supports(label) {
-        pixel::text_shapes(&mut shapes, corner, label, small, theme::INK);
-    } else {
-        let galley =
-            ui.painter()
-                .layout_no_wrap(label.to_owned(), FontId::proportional(12.0), theme::INK);
-        // Centred on the line a bitmap label would occupy.
-        let top = corner.y + 3.5 * small - galley.size().y / 2.0;
-        shapes.push(egui::Shape::galley(pos2(corner.x, top), galley, theme::INK));
-    }
-    let value_size = pixel::text_size(&text, border);
-    pixel::text_shapes(
-        &mut shapes,
-        pixel::snap(
-            &ctx,
-            pos2(
-                inner.right() - 6.0 - value_size.x,
-                inner.bottom() - 6.0 - value_size.y,
-            ),
-        ),
+    let fonts = theme::typefaces(ui);
+    let width = inner.width() - 12.0;
+    let row = (inner.height() - 12.0) * 0.5;
+    let free = if selected { width - 9.0 * small } else { width };
+    let title = fonts.kicker.layout(
+        ui,
+        label,
+        "",
+        fonts.kicker.font.size,
+        vec2(free, row),
+        skin.ink,
+    );
+    title.paint(&mut shapes, corner, skin.ink, None);
+    let reading = fonts.value.layout(
+        ui,
         &text,
-        border,
-        theme::INK,
+        "100.0%",
+        fonts.value.font.size * (2.0 / 3.0),
+        vec2(width, row),
+        skin.ink,
+    );
+    reading.paint(
+        &mut shapes,
+        pixel::snap(&ctx, inner.max - vec2(6.0, 6.0) - reading.size()),
+        skin.ink,
+        None,
     );
     if selected {
         pixel::icon_shapes(
@@ -952,16 +1077,16 @@ pub fn heat_tile(
             ),
             small,
             &pixel::ICON_HEART,
-            theme::INK,
-            theme::PINK,
+            skin.ink,
+            skin.accent.main,
         );
     }
     ui.painter().extend(shapes);
     if response.has_focus() {
         ui.painter().rect_stroke(
             face.expand(2.0),
-            0.0,
-            egui::Stroke::new(2.0, theme::BLUE),
+            skin.radius,
+            egui::Stroke::new(2.0, skin.secondary.main),
             egui::StrokeKind::Outside,
         );
     }

@@ -165,12 +165,12 @@ fn in_flight_limit_is_explicit_and_shutdown_flushes_accepted_save() {
         minimize_to_tray: false,
         autostart_to_tray: false,
         dock: Some(DockEdge::Left),
-        dock_position: Some([12.0, 240.0]),
+        dock_positions: [(DockEdge::Left, WindowPosition::new(12.0, 240.0, 1.5))].into(),
         ..Default::default()
     };
     client
         .try_command(MonitorCommand::SaveConfig {
-            config: config.clone(),
+            config: Box::new(config.clone()),
             explicit: true,
         })
         .unwrap();
@@ -183,13 +183,26 @@ fn config_recovers_fields_and_preserves_corrupt_file_until_explicit_save() {
     let scratch = Scratch::new();
     fs::write(
         scratch.config(),
-        "sampling_ms = 'bad'\nanimations = false\nhistory_secs = 300\n",
+        "sampling_ms = 'bad'\nanimations = false\nhistory_secs = 300\n\
+         dock_background_transparency = 101\ndock_border_transparency = 45\n",
     )
     .unwrap();
     let loaded = ConfigStore::load(scratch.config());
     assert_eq!(loaded.config.sampling_ms, 1000);
     assert!(!loaded.config.animations);
     assert_eq!(loaded.config.history_secs, 300);
+    assert_eq!(loaded.config.dock_background_transparency, None);
+    assert_eq!(loaded.config.dock_border_transparency, Some(45));
+    assert_eq!(loaded.config.theme, DEFAULT_THEME);
+    fs::write(
+        scratch.config(),
+        "theme = '../invalid'\nanimations = false\n",
+    )
+    .unwrap();
+    let loaded = ConfigStore::load(scratch.config());
+    assert!(loaded.warning.is_some());
+    assert_eq!(loaded.config.theme, DEFAULT_THEME);
+    assert!(!loaded.config.animations);
     let broken = "this is [broken";
     fs::write(scratch.config(), broken).unwrap();
     let mut loaded = ConfigStore::load(scratch.config());
@@ -201,23 +214,62 @@ fn config_recovers_fields_and_preserves_corrupt_file_until_explicit_save() {
 }
 
 #[test]
+fn dock_positions_survive_expanding_and_restarting() {
+    let scratch = Scratch::new();
+    fs::write(
+        scratch.config(),
+        "dock = 'right'\ndock_position = [1868.0, 225.5]\n\
+         window_position = [60.0, 20.0]\n[dock_positions]\nleft = [-1920.0, 160.0]\n",
+    )
+    .unwrap();
+    let mut loaded = ConfigStore::load(scratch.config());
+    assert!(loaded.warning.is_none());
+    let right = loaded.config.dock_positions[&DockEdge::Right];
+    assert_eq!(
+        (right.x, right.y, right.pixels_per_point),
+        (1868.0, 225.5, None)
+    );
+    assert_eq!(loaded.config.dock_positions[&DockEdge::Left].x, -1920.0);
+    assert_eq!(loaded.config.window_position.unwrap().x, 60.0);
+
+    loaded.config.dock = None;
+    loaded
+        .config
+        .dock_positions
+        .insert(DockEdge::Top, WindowPosition::new(1320.0, 0.0, 1.5));
+    loaded.store.save(&loaded.config, false).unwrap();
+    let reopened = ConfigStore::load(scratch.config());
+    assert!(reopened.warning.is_none());
+    assert_eq!(reopened.config.dock, None);
+    assert_eq!(reopened.config.dock_positions, loaded.config.dock_positions);
+}
+
+#[test]
 fn every_setting_round_trips() {
     // Naming every field makes a new setting extend this test, and every value differs
     // from its default, so a setting the loader leaves out fails the comparison. Options
     // hold values, so that every field is written.
     let config = AppConfig {
         language: Some(Language::Japanese),
+        theme: "自定义星空".into(),
         sampling_ms: 500,
         history_secs: 900,
         animations: false,
         selected_network: Some("{6b2a1f04-0000-4000-8000-000000000001}".into()),
         window_size: [1024.0, 700.0],
-        window_position: Some([40.0, 60.0]),
+        window_position: Some(WindowPosition::new(40.0, 60.0, 1.25)),
         edge_docking: false,
         minimize_to_tray: false,
         autostart_to_tray: false,
         dock: Some(DockEdge::Right),
-        dock_position: Some([1800.0, 0.0]),
+        dock_positions: [
+            (DockEdge::Top, WindowPosition::new(234.5, 0.0, 1.5)),
+            (DockEdge::Left, WindowPosition::new(-1920.0, 120.0, 1.0)),
+            (DockEdge::Right, WindowPosition::new(1800.0, 385.0, 2.0)),
+        ]
+        .into(),
+        dock_background_transparency: Some(100),
+        dock_border_transparency: Some(0),
         frame_monitoring: true,
         screenshot_hotkey: "Shift+F12".into(),
         screenshot_hotkey_enabled: false,
@@ -621,7 +673,7 @@ fn remote_hosts_wait_for_the_user_and_leave_no_trace_once_removed() {
     config.remote_hosts.clear();
     client
         .try_command(MonitorCommand::SaveConfig {
-            config,
+            config: Box::new(config),
             explicit: true,
         })
         .unwrap();
@@ -772,7 +824,7 @@ fn frames_run_only_while_switched_on_and_alerts_notify_once() {
     config.frame_monitoring = true;
     client
         .try_command(MonitorCommand::SaveConfig {
-            config: config.clone(),
+            config: Box::new(config.clone()),
             explicit: true,
         })
         .unwrap();
@@ -794,7 +846,7 @@ fn frames_run_only_while_switched_on_and_alerts_notify_once() {
     config.frame_monitoring = false;
     client
         .try_command(MonitorCommand::SaveConfig {
-            config,
+            config: Box::new(config),
             explicit: true,
         })
         .unwrap();

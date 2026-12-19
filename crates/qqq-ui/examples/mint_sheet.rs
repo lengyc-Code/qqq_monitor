@@ -1,9 +1,7 @@
-//! Generates MINT's pixel sprites from the illustrations `assets/mascot/mint-1.png`
-//! to `mint-6.png`: the white background connected to the border becomes transparent,
-//! and each 10 × 10 block of source pixels becomes one sprite pixel.
+//! Export MINT's six source illustrations as a transparent 3 × 2 theme sheet.
 
-use image::RgbImage;
-use std::{env, fmt::Write as _, fs, path::PathBuf};
+use image::{RgbImage, RgbaImage, imageops};
+use std::path::PathBuf;
 
 /// Source pixels per sprite pixel along each axis.
 const CELL: u32 = 10;
@@ -17,32 +15,25 @@ const BACKGROUND: u8 = 246;
 const DARK_SHARE: f32 = 0.7;
 
 fn main() {
-    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let assets = root.join("assets/mascot");
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    println!("cargo:rerun-if-changed=build.rs");
-    let mut code = String::new();
-    writeln!(
-        code,
-        "pub const BUST_SIZE: [usize; 2] = [{}, {}];",
-        (BUST[2] - BUST[0]) / CELL,
-        (BUST[3] - BUST[1]) / CELL
-    )
-    .unwrap();
-    let mut list = String::new();
-    for n in 1..=6 {
-        let path = assets.join(format!("mint-{n}.png"));
-        println!("cargo:rerun-if-changed={}", path.display());
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/mascot");
+    let (width, height) = ((BUST[2] - BUST[0]) / CELL, (BUST[3] - BUST[1]) / CELL);
+    let mut sheet = RgbaImage::new(width * 3, height * 2);
+    for index in 0..6 {
+        let path = assets.join(format!("mint-{}.png", index + 1));
         let image = image::open(&path)
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
             .to_rgb8();
-        let mask = foreground(&image);
-        let file = out.join(format!("bust-{n}.rgba"));
-        fs::write(&file, pixelize(&image, &mask, BUST)).unwrap();
-        write!(list, "include_bytes!({:?}), ", file.to_str().unwrap()).unwrap();
+        let sprite =
+            RgbaImage::from_raw(width, height, pixelize(&image, &foreground(&image), BUST))
+                .unwrap();
+        imageops::replace(
+            &mut sheet,
+            &sprite,
+            (index % 3 * width).into(),
+            (index / 3 * height).into(),
+        );
     }
-    writeln!(code, "pub const BUST: [&[u8]; 6] = [{list}];").unwrap();
-    fs::write(out.join("mascot_sprites.rs"), code).unwrap();
+    sheet.save("mint-sheet.png").unwrap();
 }
 
 /// Marks every pixel except the bright background reachable from the border.

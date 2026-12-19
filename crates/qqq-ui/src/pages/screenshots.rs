@@ -1,7 +1,7 @@
 use super::super::DesktopApp;
 use crate::{components::*, i18n, pixel, shots, theme};
 use eframe::egui::{self, RichText, vec2};
-use qqq_domain::{CaptureEnd, Clip, Shortcut};
+use qqq_domain::{CaptureColors, CaptureEnd, Clip, Shortcut};
 use qqq_engine::{Notice, SCREENSHOT_HISTORY};
 use std::{
     path::PathBuf,
@@ -87,7 +87,15 @@ impl DesktopApp {
     }
 
     fn begin_capture(&mut self, cloaked: bool) {
-        match (self.desktop.input.start_capture)(i18n::t().shot_hint) {
+        let skin = self.themes.resolve(&self.active_config.theme);
+        let rgb = |color: egui::Color32| [color.r(), color.g(), color.b()];
+        let colors = CaptureColors {
+            border: rgb(skin.primary.main),
+            background: rgb(skin.rail),
+            text: rgb(skin.rail_text),
+        };
+        match (self.desktop.input.start_capture)(i18n::t().shot_hint, colors, skin.fonts.capture())
+        {
             Ok(()) => self.snip = Snip::Selecting { cloaked },
             Err(reason) => {
                 if cloaked {
@@ -123,11 +131,11 @@ impl DesktopApp {
     }
 
     pub(in crate::app) fn screenshots(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         theme::card().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            let size =
-                |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 64.0, 34.0);
+            let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 64.0, 34.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let take = size(ui, t.shot_take);
@@ -149,7 +157,11 @@ impl DesktopApp {
                     }
                 }
             });
-            let width = label_width(ui, &[t.shot_hotkey, t.keep], 14.0) + 8.0;
+            let width = label_width(
+                ui,
+                &[t.shot_hotkey, t.keep],
+                egui::TextStyle::Body.resolve(ui.style()),
+            ) + 8.0;
             self.hotkey_row(ui, Shortcut::Screenshot, width);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -165,8 +177,8 @@ impl DesktopApp {
             });
             ui.label(
                 RichText::new((t.shot_note)(&self.shots.directory.display().to_string()))
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
             );
         });
         section_title(
@@ -181,7 +193,7 @@ impl DesktopApp {
             } else {
                 t.shot_loading
             };
-            ui.label(RichText::new(text).color(theme::MUTED));
+            ui.label(RichText::new(text).color(skin.muted));
             return;
         }
         let gap = ui.spacing().item_spacing.x;
@@ -219,6 +231,7 @@ fn tile(
     shot: &shots::Shot,
     local_time: shots::LocalTime,
 ) -> (Option<Action>, bool) {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     let file = &shot.file;
     let card = theme::card().show(ui, |ui| {
@@ -227,7 +240,7 @@ fn tile(
         let (rect, response) =
             ui.allocate_exact_size(vec2(width, width * 9.0 / 16.0), egui::Sense::click());
         let painter = ui.painter();
-        painter.rect_filled(rect, 0.0, theme::WELL);
+        painter.rect_filled(rect, 0.0, skin.well);
         match &shot.thumbnail {
             Some(texture) => {
                 let size = texture.size_vec2();
@@ -248,8 +261,8 @@ fn tile(
                     origin,
                     unit,
                     &pixel::ICON_CAMERA,
-                    theme::SHADOW,
-                    theme::LINE,
+                    skin.shadow,
+                    skin.line,
                 );
                 painter.extend(shapes);
             }
@@ -263,7 +276,11 @@ fn tile(
             action = Some(Action::Open(file.path.clone()));
         }
         let taken = local_time(file.taken).map(timestamp).unwrap_or_default();
-        ui.label(RichText::new(taken).size(12.0).strong());
+        ui.label(
+            RichText::new(taken)
+                .font(theme::typefaces(ui).detail.clone())
+                .strong(),
+        );
         ui.label(
             RichText::new(format!(
                 "{} × {} · {}",
@@ -271,8 +288,8 @@ fn tile(
                 file.height,
                 bytes(file.bytes as f64)
             ))
-            .size(12.0)
-            .color(theme::MUTED),
+            .font(theme::typefaces(ui).detail.clone())
+            .color(skin.muted),
         );
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -281,7 +298,7 @@ fn tile(
                 (t.open, Action::Open),
                 (t.delete, Action::Delete),
             ] {
-                let size = vec2(label_width(ui, &[label], 14.0) + 26.0, 30.0);
+                let size = vec2(body_width(ui, &[label]) + 26.0, 30.0);
                 if theme::pixel_button(ui, label, None, false, size).clicked() {
                     action = Some(make(file.path.clone()));
                 }

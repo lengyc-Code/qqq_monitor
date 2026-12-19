@@ -1,0 +1,106 @@
+name = "Mint Pixel"
+name_zh = "薄荷像素"
+name_ja = "ミント"
+mascot = "MINT"
+
+[style]
+dark = false
+radius = 0
+lift = 4.0
+motif = "sparkle"
+card_padding = 12
+
+[colors]
+page = "#EEF8FA"
+pattern = "#D4EDF2"
+paper = "#FFFFFF"
+well = "#F6FBFC"
+ink = "#1E2230"
+muted = "#5E6A7D"
+outline = "#1E2230"
+line = "#D8EBF0"
+shadow = "#BADCE5"
+on_primary = "#1E2230"
+primary = "#22B8CF"
+primary_soft = "#D3F3F8"
+accent = "#FF4F8B"
+accent_soft = "#FFDEEA"
+highlight = "#F2B630"
+highlight_soft = "#FFF0C8"
+secondary = "#4084F0"
+secondary_soft = "#DBE9FF"
+warm = "#FF8A3D"
+good = "#0E806E"
+warning = "#AC590A"
+error = "#D0284F"
+rail = "#1B1E2B"
+rail_panel = "#282D40"
+rail_hover = "#343C56"
+rail_edge = "#46506C"
+rail_shadow = "#0C0D14"
+rail_text = "#E8F6F8"
+rail_muted = "#8FA3B5"
+band = "#1F5C70"
+band_dot = "#30849A"
+mark = "#18788A"
+code = "#B8245C"
+link = "#2462C8"
+
+[title]
+text = "QQQ"
+subtitle = "MONITOR"
+font = "pixel"
+size = 28
+subtitle_size = 14
+show_motif = true
+shadow = true
+
+[fonts]
+body_size = 14
+heading_size = 22
+nav_size = 14
+bubble_size = 12
+section_size = 14
+label_size = 13
+detail_size = 12
+small_size = 11
+axis_size = 14
+mono_size = 13
+value_size = 21
+kicker_size = 11
+value_shadow = true
+
+[icons]
+logo = "sparkle"
+tagline = "heart"
+overview = "star"
+cpu = "cpu"
+memory = "memory"
+gpu = "gpu"
+frames = "frames"
+disk = "disk"
+network = "network"
+processes = "process"
+remote = "remote"
+alerts = "bell"
+tools = "tools"
+settings = "gear"
+expand = "expand"
+vram = "memory"
+
+[speech.zh]
+caption = "看板娘 · {name} 酱"
+hover = "{name} 会根据 CPU 与内存负载切换表情"
+waiting = "正在唤醒传感器…\n请稍等一下～"
+trouble = "有些数据采集不到…\n去「设置」看看吧"
+cpu_hot = "CPU {cpu}%！\n忙得要冒烟啦 >_<"
+memory_full = "内存用了 {memory}%\n快要装不下啦！"
+busy = "有点忙哦～\nCPU {cpu}%  内存 {memory}%"
+relaxed = "好悠闲～CPU 才 {cpu}%\n一起喝杯茶吧"
+calm = "一切正常！\nCPU {cpu}%  内存 {memory}%"
+
+[dock]
+top = "segments"
+side = "dial"
+show_icons = true
+shadow = true

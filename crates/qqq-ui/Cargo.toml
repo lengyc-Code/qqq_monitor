@@ -13,6 +13,9 @@ eframe.workspace = true
 egui_plot.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 pulldown-cmark.workspace = true
+serde.workspace = true
+skrifa = "0.44"
+toml.workspace = true
 
-[build-dependencies]
-image = { version = "0.25", default-features = false, features = ["png"] }
+[target.'cfg(windows)'.dependencies]
+winit = { version = "0.30", default-features = false }

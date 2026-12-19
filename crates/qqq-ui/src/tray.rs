@@ -76,21 +76,29 @@ impl Tray {
         }
         let icon = (docked || self.hidden).then(i18n::language);
         if icon != self.icon {
-            let t = i18n::t();
-            match icon {
-                Some(_) => (desktop.shell.show_icon)(
-                    t.window_title,
-                    t.tray_open,
-                    t.tray_screenshot,
-                    t.tray_note,
-                    t.tray_exit,
-                ),
-                None => (desktop.shell.hide_icon)(),
-            }
             self.icon = icon;
+            if icon.is_some() {
+                self.refresh_icon(desktop);
+            } else {
+                (desktop.shell.hide_icon)();
+            }
         }
         if docked != self.no_button && (desktop.shell.taskbar_button)(!docked) {
             self.no_button = docked;
+        }
+    }
+
+    /// Refresh a visible tray icon when the language, theme or display scale changes.
+    pub fn refresh_icon(&self, desktop: &Desktop) {
+        if self.icon.is_some() {
+            let t = i18n::t();
+            (desktop.shell.show_icon)(
+                t.window_title,
+                t.tray_open,
+                t.tray_screenshot,
+                t.tray_note,
+                t.tray_exit,
+            );
         }
     }
 

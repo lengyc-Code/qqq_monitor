@@ -1,12 +1,9 @@
 use crate::tray;
-use qqq_domain::{CollectorError, DesktopEvent, Reason};
+use qqq_domain::{CollectorError, DesktopEvent, MonitorGeometry, Reason};
 use std::{cell::RefCell, collections::BTreeMap, mem::size_of, ptr};
 use windows::{
     Win32::{
-        Foundation::{
-            ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, FILETIME, HWND, LPARAM, POINT, RECT, SYSTEMTIME,
-            WPARAM,
-        },
+        Foundation::{ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, FILETIME, POINT, RECT, SYSTEMTIME},
         Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME},
         Graphics::{
             Dxgi::{
@@ -21,18 +18,14 @@ use windows::{
         Storage::FileSystem::{GetDriveTypeW, GetVolumeNameForVolumeMountPointW},
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
-            LibraryLoader::GetModuleHandleW,
             Performance::*,
             Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
         },
         UI::{
-            HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
+            HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
             Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
-            WindowsAndMessaging::{
-                ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MB_ICONERROR, MB_OK,
-                MessageBoxW, SM_CXICON, SM_CXSMICON, SW_SHOWNORMAL, SendMessageW, WM_SETICON,
-            },
+            WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL},
         },
     },
     core::{HSTRING, PCWSTR, PWSTR, w},
@@ -505,22 +498,31 @@ pub(crate) fn point(at: [f32; 2]) -> POINT {
     }
 }
 
-/// Bounds and work area of the monitor nearest to a point, as `[left, top, right, bottom]`
-/// in physical pixels of the virtual screen.
-pub fn monitor_at(at: [f32; 2]) -> Option<([f32; 4], [f32; 4])> {
+/// Bounds, work area and display scale of the monitor nearest a physical pixel.
+pub fn monitor_at(at: [f32; 2]) -> Option<MonitorGeometry> {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: the point is passed by value and `info` is a writable MONITORINFO with its size set.
-    unsafe {
+    let (mut x, mut y) = (0, 0);
+    // SAFETY: the monitor is queried synchronously. The initialized MONITORINFO
+    // and both DPI outputs are writable for the duration of each call.
+    let scale_factor = unsafe {
         let monitor = MonitorFromPoint(point(at), MONITOR_DEFAULTTONEAREST);
         if monitor.is_invalid() || !GetMonitorInfoW(monitor, &mut info).as_bool() {
             return None;
         }
-    }
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y)
+            .ok()
+            .filter(|_| x > 0)
+            .map(|_| x as f32 / 96.0)
+    };
     let edges = |r: RECT| [r.left as f32, r.top as f32, r.right as f32, r.bottom as f32];
-    Some((edges(info.rcMonitor), edges(info.rcWork)))
+    Some(MonitorGeometry {
+        bounds: edges(info.rcMonitor),
+        work: edges(info.rcWork),
+        scale_factor,
+    })
 }
 
 /// Whether a physical-pixel point lies on any monitor.
@@ -535,53 +537,6 @@ pub fn mouse_button_held() -> bool {
         .iter()
         // SAFETY: reads the asynchronous key state of a valid virtual-key code.
         .any(|key| unsafe { GetAsyncKeyState(key.0 as i32) } < 0)
-}
-
-/// Resource ID of the application icon that `build.rs` embeds from `assets/qqq_monitor.rc`.
-pub(crate) const APP_ICON: u16 = 1;
-
-/// Sets the title-bar and taskbar icons of a window from the icon embedded in the executable,
-/// loading for each the size the system uses at the window's DPI.
-pub fn set_window_icon(hwnd: isize) {
-    let hwnd = HWND(hwnd as *mut _);
-    // SAFETY: only reads the handle; an invalid window yields 0.
-    let dpi = unsafe { GetDpiForWindow(hwnd) };
-    if dpi == 0 {
-        return;
-    }
-    // SAFETY: a null module name returns the running executable, which outlives the window.
-    let Ok(module) = (unsafe { GetModuleHandleW(PCWSTR::null()) }) else {
-        return;
-    };
-    for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
-        // SAFETY: plain value arguments.
-        let size = unsafe { GetSystemMetricsForDpi(metric, dpi) };
-        // SAFETY: the integer resource ID is passed as MAKEINTRESOURCE; Win32 picks the closest
-        // embedded size and scales it to `size`.
-        let Ok(icon) = (unsafe {
-            LoadImageW(
-                Some(module.into()),
-                PCWSTR(APP_ICON as usize as *const u16),
-                IMAGE_ICON,
-                size,
-                size,
-                LR_DEFAULTCOLOR,
-            )
-        }) else {
-            continue;
-        };
-        // The window shows the icon for the rest of the process, so the handle stays alive
-        // and is reclaimed at exit.
-        // SAFETY: WM_SETICON only stores the icon handle on the window.
-        unsafe {
-            SendMessageW(
-                hwnd,
-                WM_SETICON,
-                Some(WPARAM(kind as usize)),
-                Some(LPARAM(icon.0 as isize)),
-            )
-        };
-    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use qqq_engine::MonitorView;
 
 impl DesktopApp {
     pub(in crate::app) fn disk(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         device_picker(
             ui,
@@ -13,7 +14,7 @@ impl DesktopApp {
             "disk-selector",
             &mut self.disk,
             DeviceKind::Disk,
-            (&pixel::ICON_DISK, t.physical_disk, theme::DISK),
+            (&pixel::ICON_DISK, t.physical_disk, skin.highlight),
         );
         let read = MetricKey::new(&self.disk, "read");
         let write = MetricKey::new(&self.disk, "write");
@@ -21,8 +22,8 @@ impl DesktopApp {
             MetricCard {
                 title: t.read,
                 icon: &pixel::ICON_DISK,
-                tone: theme::DISK,
-                series: &[(&read, theme::GOLD)],
+                tone: skin.highlight,
+                series: &[(&read, skin.highlight.main)],
                 detail: t.disk_read_detail.into(),
                 template: RATE_TEMPLATE,
             }
@@ -30,8 +31,8 @@ impl DesktopApp {
             MetricCard {
                 title: t.write,
                 icon: &pixel::ICON_DISK,
-                tone: theme::ACCENT,
-                series: &[(&write, theme::PINK)],
+                tone: skin.disk_write,
+                series: &[(&write, skin.disk_write.main)],
                 detail: t.disk_write_detail.into(),
                 template: RATE_TEMPLATE,
             }
@@ -44,7 +45,10 @@ impl DesktopApp {
             t.disk_chart,
             Unit::BytesPerSecond,
             self.range,
-            &[(&read, t.read, theme::GOLD), (&write, t.write, theme::PINK)],
+            &[
+                (&read, t.read, skin.highlight.main),
+                (&write, t.write, skin.disk_write.main),
+            ],
             140.0,
         );
 
@@ -58,8 +62,8 @@ impl DesktopApp {
         if volumes.is_empty() {
             ui.label(
                 RichText::new(t.volumes_waiting)
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
             );
         }
         let columns = if ui.available_width() >= 900.0 { 3 } else { 2 };

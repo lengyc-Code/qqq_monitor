@@ -38,7 +38,7 @@ pub enum MonitorCommand {
         range_secs: u64,
     },
     SaveConfig {
-        config: AppConfig,
+        config: Box<AppConfig>,
         explicit: bool,
     },
     RefreshInventory,
@@ -700,6 +700,7 @@ fn engine_worker(
                             .frames
                             .store(config.frame_monitoring, Ordering::Release);
                         client.control.changed();
+                        let config = *config;
                         state.config = config.clone();
                         state.apply_remote_hosts();
                         state.evaluate_alerts();

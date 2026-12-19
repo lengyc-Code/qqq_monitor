@@ -7,7 +7,7 @@
 //! its own passes, so typing repaints only the note.
 
 use crate::{
-    components::{ago, label_width, timestamp},
+    components::{ago, body_width, timestamp},
     desktop::Desktop,
     i18n, markdown,
     notes::{Note, NoteError, Notes},
@@ -16,7 +16,7 @@ use crate::{
     theme,
 };
 use eframe::egui::{
-    self, Color32, FontId, Key, KeyboardShortcut, Modifiers, RichText, Sense, Stroke, Vec2,
+    self, Color32, Key, KeyboardShortcut, Modifiers, RichText, Sense, Stroke, Vec2,
     ViewportCommand, pos2, text::LayoutJob, vec2,
 };
 use qqq_domain::Reason;
@@ -25,6 +25,13 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::SystemTime,
 };
+
+struct Highlight {
+    hash: u64,
+    theme: Arc<theme::Theme>,
+    job: LayoutJob,
+    bold: Vec<bool>,
+}
 
 /// Height of the header with the note's title and buttons, in points.
 const HEADER: f32 = 36.0;
@@ -72,8 +79,8 @@ pub struct NoteWindow {
     opening: Option<String>,
     /// Why the latest link did not open.
     link_error: Option<Reason>,
-    /// Hash of the highlighted text, its layout job and bold sections.
-    highlighted: Option<(u64, LayoutJob, Vec<bool>)>,
+    /// The active pack determines the syntax colors even for unchanged text.
+    highlighted: Option<Highlight>,
     /// The current note as the read view renders it.
     document: markdown::Document,
 }
@@ -162,6 +169,13 @@ impl NoteWindow {
 
     /// Draws the window's content; called in the note window's own passes.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        theme::current(ui.ctx())
+            .fonts
+            .scope(ui, "note", |ui| self.content(ui));
+    }
+
+    fn content(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let ctx = ui.ctx().clone();
         self.notes.update();
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -182,7 +196,7 @@ impl NoteWindow {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(theme::PAPER)
+                    .fill(skin.paper)
                     .inner_margin(egui::Margin {
                         left: 14,
                         right: 10,
@@ -206,7 +220,7 @@ impl NoteWindow {
         ui.painter().rect_stroke(
             pixel::snap_rect(&ctx, window),
             0.0,
-            Stroke::new(border, theme::INK),
+            Stroke::new(border, skin.outline),
             egui::StrokeKind::Inside,
         );
         if let Some(left) = self.notes.flush(false) {
@@ -232,6 +246,7 @@ impl NoteWindow {
     }
 
     fn header(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         egui::Panel::top("note-header")
             .exact_size(HEADER)
@@ -239,7 +254,7 @@ impl NoteWindow {
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::NIGHT)
+                    .fill(skin.rail)
                     .inner_margin(egui::Margin {
                         left: 10,
                         right: 8,
@@ -260,7 +275,13 @@ impl NoteWindow {
                 }
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    pixel::icon(ui, &pixel::ICON_NOTE, 1.5, theme::NIGHT_TEXT, theme::GOLD);
+                    pixel::icon(
+                        ui,
+                        &pixel::ICON_NOTE,
+                        1.5,
+                        skin.rail_text,
+                        skin.highlight.main,
+                    );
                     ui.add_space(4.0);
                     let size = vec2(26.0, 22.0);
                     let mut close = false;
@@ -294,7 +315,9 @@ impl NoteWindow {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(title).size(14.0).color(theme::NIGHT_TEXT),
+                                    RichText::new(title)
+                                        .font(theme::typefaces(ui).body.clone())
+                                        .color(skin.rail_text),
                                 )
                                 .truncate()
                                 .selectable(false),
@@ -327,6 +350,7 @@ impl NoteWindow {
     }
 
     fn status(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         egui::Panel::bottom("note-status")
             .exact_size(STATUS)
@@ -334,7 +358,7 @@ impl NoteWindow {
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::WELL)
+                    .fill(skin.well)
                     .inner_margin(egui::Margin {
                         left: 12,
                         right: GRIP as i8 + 4,
@@ -345,12 +369,14 @@ impl NoteWindow {
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let small =
-                        |text: String, color: Color32| RichText::new(text).size(11.0).color(color);
+                    let small_font = theme::typefaces(ui).small.clone();
+                    let small = |text: String, color: Color32| {
+                        RichText::new(text).font(small_font.clone()).color(color)
+                    };
                     let note = self.notes.current();
                     ui.label(small(
                         format!("Markdown · {}", (t.note_chars)(note.text.chars().count())),
-                        theme::MUTED,
+                        skin.muted,
                     ));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let (text, color) = if let Some(error) = &self.notes.error {
@@ -360,18 +386,18 @@ impl NoteWindow {
                                     i18n::notice(&qqq_engine::Notice::NoteFile(error.clone()))
                                 }
                             };
-                            (text, theme::ERROR)
+                            (text, skin.error)
                         } else if let Some(reason) = &self.link_error {
                             (
                                 i18n::notice(&qqq_engine::Notice::OpenFailed(reason.clone())),
-                                theme::ERROR,
+                                skin.error,
                             )
                         } else if !self.notes.saved() {
-                            (t.note_saving.into(), theme::MUTED)
+                            (t.note_saving.into(), skin.muted)
                         } else if note.is_blank() {
-                            (String::new(), theme::MUTED)
+                            (String::new(), skin.muted)
                         } else {
-                            (t.note_saved.into(), theme::GOOD)
+                            (t.note_saved.into(), skin.good)
                         };
                         ui.add(egui::Label::new(small(text, color)).truncate());
                     });
@@ -380,12 +406,12 @@ impl NoteWindow {
     }
 
     fn confirm_delete(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            ui.label(RichText::new(t.note_delete_confirm).color(theme::ERROR));
-            let size =
-                |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 26.0, 28.0);
+            ui.label(RichText::new(t.note_delete_confirm).color(skin.error));
+            let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 26.0, 28.0);
             let yes = size(ui, t.delete);
             if theme::pixel_button(ui, t.delete, None, true, yes).clicked() {
                 let id = self.notes.current;
@@ -407,18 +433,26 @@ impl NoteWindow {
     }
 
     fn write(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let note_id = self.notes.current;
         let mut highlighted = self.highlighted.take();
         let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| {
             let text = text.as_str();
             let hash = markdown::text_hash(text);
-            if highlighted.as_ref().is_none_or(|(h, _, _)| *h != hash) {
-                let (job, bold) = markdown::highlight(text);
-                highlighted = Some((hash, job, bold));
+            if highlighted
+                .as_ref()
+                .is_none_or(|cached| cached.hash != hash || !Arc::ptr_eq(&cached.theme, &skin))
+            {
+                let (job, bold) = markdown::highlight(text, &skin);
+                highlighted = Some(Highlight {
+                    hash,
+                    theme: Arc::clone(&skin),
+                    job,
+                    bold,
+                });
             }
-            let (_, job, _) = highlighted.as_ref().expect("highlighted above");
-            let mut job = job.clone();
+            let mut job = highlighted.as_ref().expect("highlighted above").job.clone();
             job.wrap.max_width = wrap;
             ui.painter().layout_job(job)
         };
@@ -434,7 +468,7 @@ impl NoteWindow {
                     .desired_width(f32::INFINITY)
                     .min_size(vec2(0.0, ui.available_height()))
                     .lock_focus(true)
-                    .hint_text(RichText::new(t.note_hint).color(theme::MUTED))
+                    .hint_text(RichText::new(t.note_hint).color(skin.muted))
                     .layouter(&mut layouter);
                 let output = edit.show(ui);
                 if std::mem::take(&mut focus) {
@@ -448,7 +482,7 @@ impl NoteWindow {
                 )
             });
         let (changed, wrap, pos, clip) = shown.inner;
-        if let Some((_, job, bold)) = &highlighted {
+        if let Some(Highlight { job, bold, .. }) = &highlighted {
             let mut job = job.clone();
             job.wrap.max_width = wrap;
             markdown::embolden(&ui.painter_at(clip), &job, bold, pos);
@@ -460,6 +494,7 @@ impl NoteWindow {
     }
 
     fn read(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let note_id = self.notes.current;
         let mut action = None;
@@ -470,7 +505,7 @@ impl NoteWindow {
             .show(ui, |ui| {
                 let text = &self.notes.current().text;
                 if text.trim().is_empty() {
-                    ui.label(RichText::new(t.note_read_empty).color(theme::MUTED));
+                    ui.label(RichText::new(t.note_read_empty).color(skin.muted));
                 } else {
                     action = self.document.show(ui, text);
                 }
@@ -498,6 +533,7 @@ impl NoteWindow {
     }
 
     fn list(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let mut chosen = None;
         egui::ScrollArea::vertical()
@@ -512,7 +548,7 @@ impl NoteWindow {
                     }
                 }
                 if !self.notes.listed {
-                    ui.label(RichText::new(t.note_loading).color(theme::MUTED));
+                    ui.label(RichText::new(t.note_loading).color(skin.muted));
                 }
             });
         if let Some(id) = chosen {
@@ -530,41 +566,43 @@ impl NoteWindow {
 
 /// A note in the list: its title and when it changed.
 fn row(ui: &mut egui::Ui, note: &Note, current: bool, local_time: LocalTime) -> egui::Response {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
+    let fonts = theme::typefaces(ui);
+    let height = ui.fonts_mut(|f| f.row_height(&fonts.body) + f.row_height(&fonts.small) + 10.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height.max(44.0)), Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if ui.is_rect_visible(rect) {
         let ctx = ui.ctx();
         let fill = if current {
-            theme::TEAL_SOFT
+            skin.primary.soft
         } else if response.hovered() {
-            theme::WELL
+            skin.well
         } else {
-            theme::PAPER
+            skin.paper
         };
         let outline = if current || response.hovered() {
-            theme::INK
+            skin.outline
         } else {
-            theme::LINE
+            skin.line
         };
-        ui.painter()
-            .add(pixel::panel(ctx, rect, fill, outline, None));
+        ui.painter().add(skin.panel(ctx, rect, fill, outline, None));
         let title = match note.title() {
             "" => t.note_untitled,
             title => title,
         };
         let inner = rect.shrink2(vec2(10.0, 5.0));
         let painter = ui.painter_at(inner);
-        let galley = painter.layout_no_wrap(title.into(), FontId::proportional(14.0), theme::INK);
-        painter.galley(inner.left_top(), galley, theme::INK);
+        let galley = painter.layout_no_wrap(title.into(), fonts.body.clone(), skin.ink);
+        painter.galley(inner.left_top(), galley, skin.ink);
         let when = changed(note.modified, local_time);
         painter.text(
             inner.left_bottom(),
             egui::Align2::LEFT_BOTTOM,
             when,
-            FontId::proportional(11.0),
-            theme::MUTED,
+            theme::typefaces(ui).small.clone(),
+            skin.muted,
         );
     }
     response
@@ -583,6 +621,7 @@ pub fn changed(when: SystemTime, local_time: LocalTime) -> String {
 
 /// The lower right corner, dragged to resize the window.
 fn grip(ui: &mut egui::Ui, window: egui::Rect) {
+    let skin = theme::current(ui.ctx());
     let rect = egui::Rect::from_min_max(window.max - Vec2::splat(GRIP), window.max);
     let response = ui
         .interact(rect, ui.id().with("note-grip"), Sense::drag())
@@ -595,9 +634,9 @@ fn grip(ui: &mut egui::Ui, window: egui::Rect) {
     let ctx = ui.ctx();
     let dot = pixel::unit(ctx, 2.0);
     let color = if response.hovered() {
-        theme::PINK
+        skin.accent.main
     } else {
-        theme::MUTED
+        skin.muted
     };
     // Three rows of dots stepping down to the corner.
     for (x, y) in [(2, 0), (1, 1), (2, 1), (0, 2), (1, 2), (2, 2)] {
@@ -633,7 +672,7 @@ pub fn builder(
     let position = config.note_position.map(egui::Pos2::from).or_else(|| {
         let ppp = ctx.pixels_per_point();
         let center = ctx.input(|i| i.viewport().outer_rect)?.center() * ppp;
-        let (_, work) = (desktop.display.monitor_at)([center.x, center.y])?;
+        let work = (desktop.display.monitor_at)([center.x, center.y])?.work;
         Some(pos2(
             work[2] / ppp - size.x - MARGIN,
             work[1] / ppp + MARGIN,
