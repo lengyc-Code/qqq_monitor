@@ -251,7 +251,10 @@ impl DesktopApp {
             }
             // Applied and saved at once, like the switch on the settings page.
             let mut on = self.active_config.command_sound;
-            if ui.checkbox(&mut on, t.command_sound_option).changed() {
+            if ui
+                .add(theme::switch(&mut on, t.command_sound_option))
+                .changed()
+            {
                 self.apply_now(|config| config.command_sound = on);
             }
             ui.label(
@@ -320,7 +323,9 @@ impl DesktopApp {
                         .font(theme::typefaces(ui).mono.clone()),
                 );
                 let width = body_width(ui, &[t.shot_hotkey]) + 8.0;
-                self.hotkey_row(ui, Shortcut::Command(index), width);
+                ui.push_id(&command.id, |ui| {
+                    self.hotkey_row(ui, Shortcut::Command(index), width);
+                });
             });
         }
         match action {
@@ -413,7 +418,7 @@ impl DesktopApp {
                 }
             });
             row(ui, t.command_window, &mut |ui| {
-                ui.checkbox(&mut editor.window, t.command_window_option);
+                ui.add(theme::switch(&mut editor.window, t.command_window_option));
             });
             row(ui, t.command_directory, &mut |ui| {
                 ui.add(

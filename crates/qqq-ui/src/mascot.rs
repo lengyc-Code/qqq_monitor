@@ -30,13 +30,14 @@ impl Mood {
 }
 
 /// Bust sprite texture of a mood, uploaded on first use and kept in the context.
-/// Nearest sampling keeps every sprite pixel square when drawn at a whole number of
-/// physical pixels.
+/// Filter downscaled portraits and preserve square pixels when enlarging small sprites.
 fn texture(ctx: &egui::Context, skin: &theme::Theme, mood: Mood) -> egui::TextureHandle {
     let n = mood.illustration();
-    skin.sprites[n - 1]
-        .load(ctx, &skin.mascot, egui::TextureOptions::NEAREST)
-        .clone()
+    let options = egui::TextureOptions {
+        minification: egui::TextureFilter::Linear,
+        ..egui::TextureOptions::NEAREST
+    };
+    skin.sprites[n - 1].load(ctx, &skin.mascot, options).clone()
 }
 
 /// Preview for the theme picker, independent of the live readings.
@@ -286,6 +287,8 @@ mod tests {
     use super::*;
     use qqq_engine::Language;
 
+    const BUNDLED_THEMES: [&str; 4] = ["mint", "elyms", "luna", "momo"];
+
     /// Width of the speech text: the 172-point sidebar less its 30 points of margins, less
     /// the bubble's 2-point border and 8-point padding on both sides.
     const TEXT_WIDTH: f32 = 172.0 - 30.0 - 2.0 * (2.0 + 8.0);
@@ -297,7 +300,7 @@ mod tests {
         let packs = theme::ThemePacks::load(
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../themes"),
         );
-        for id in ["mint", "luna", "momo"] {
+        for id in BUNDLED_THEMES {
             assert!(packs.contains(id), "{:?}", packs.errors());
         }
         for pack in packs.items() {
@@ -344,7 +347,7 @@ mod tests {
         for language in Language::ALL {
             let ctx = egui::Context::default();
             let t = i18n::strings(language);
-            for id in ["mint", "luna", "momo"] {
+            for id in BUNDLED_THEMES {
                 let skin = packs.resolve(id);
                 theme::install_fonts(&ctx, skin, system_font(language));
                 // Fonts load on the first pass; its texture upload has no renderer to go to.

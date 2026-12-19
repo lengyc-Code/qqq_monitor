@@ -29,7 +29,7 @@ impl DesktopApp {
                 (&pixel::ICON_CPU, t.cpu_total, skin.primary),
                 &format_value(usage, Unit::Percent),
                 t.cpu_total_detail,
-                usage.map(|u| (u, skin.level_color(u, skin.primary.main))),
+                usage.map(|u| (u, skin.load_meter(u, skin.primary.main))),
             );
             stat_card(
                 &mut uis[1],
@@ -38,11 +38,11 @@ impl DesktopApp {
                 &busiest
                     .map(|b| device_name(b.0))
                     .unwrap_or_else(|| t.waiting_samples.into()),
-                busiest.map(|b| (b.1, skin.level_color(b.1, skin.accent.main))),
+                busiest.map(|b| (b.1, skin.load_meter(b.1, skin.accent.main))),
             );
             stat_card(
                 &mut uis[2],
-                (&pixel::ICON_HEART, t.logical_cores, skin.accent),
+                (&pixel::ICON_HEART, t.logical_cores, skin.total),
                 &logical_cores(view),
                 &view.devices.get("cpu").map(device_name).unwrap_or_default(),
                 None,

@@ -1,3 +1,3 @@
-// Application icon. Explorer shows the first icon resource for the executable,
-// and the window loads the same resource by ID 1 at its DPI.
+// Explorer uses the first icon resource for the executable.
+// Themes without window.ico use the same resource by ID 1.
 1 ICON "qqq_monitor.ico"

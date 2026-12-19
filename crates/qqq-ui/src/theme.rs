@@ -6,13 +6,20 @@ use qqq_engine::Language;
 use std::sync::{Arc, OnceLock};
 
 mod fonts;
+mod meter;
 mod options;
 mod packs;
+mod switch;
+#[cfg(windows)]
+mod window;
 use fonts::Fonts;
 pub use fonts::for_ui as typefaces;
+pub use meter::MeterPaint;
+use meter::Signal;
+pub use options::{BarStyle, SideStyle};
 use options::{DockStyle, PackIcon, Speech, Title};
-pub use options::{SideStyle, TopStyle};
 pub use packs::ThemePacks;
+pub use switch::switch;
 
 pub const BUST_SIZE: [usize; 2] = [93, 78];
 pub const SECTION_GAP: f32 = 10.0;
@@ -40,9 +47,14 @@ pub struct Theme {
     pub fonts: Fonts,
     pub speech: Speech,
     pub icons: std::collections::BTreeMap<&'static str, PackIcon<'static>>,
+    #[cfg(windows)]
+    pub(crate) window_icons: window::WindowIcons,
     pub dock: DockStyle,
     pub artwork: Texture,
     pub sprites: [Texture; 6],
+    ripple_colors: Option<[Color32; 3]>,
+    ripple_texture: OnceLock<egui::TextureHandle>,
+    dock_ripples: [OnceLock<egui::TextureHandle>; 2],
     backdrop_texture: OnceLock<egui::TextureHandle>,
     band_texture: OnceLock<egui::TextureHandle>,
     card_padding: u8,
@@ -51,6 +63,9 @@ pub struct Theme {
     /// Zero selects notched pixel corners and a diagonal hard shadow.
     pub radius: u8,
     pub lift: f32,
+    pub progress: BarStyle,
+    signal: Option<Signal>,
+    heat_intensity: f32,
     pub page: Color32,
     pub pattern: Color32,
     pub paper: Color32,
@@ -65,6 +80,10 @@ pub struct Theme {
     pub accent: Tone,
     pub highlight: Tone,
     pub secondary: Tone,
+    pub disk_write: Tone,
+    pub network_send: Tone,
+    pub fps: Tone,
+    pub total: Tone,
     pub warm: Color32,
     pub good: Color32,
     pub warning: Color32,
@@ -252,7 +271,7 @@ impl Theme {
         response.on_hover_text(text);
     }
 
-    /// Both decorations use one repeating, nearest-sampled texture per preset.
+    /// The pixel motifs and the mascot band each use one repeating texture per preset.
     fn tile(
         texture: &OnceLock<egui::TextureHandle>,
         painter: &egui::Painter,
@@ -269,6 +288,26 @@ impl Theme {
     }
 
     pub fn backdrop(&self, ui: &egui::Ui) {
+        if let Some(colors) = self.ripple_colors {
+            let texture = self.ripple_texture.get_or_init(|| {
+                ui.ctx().load_texture(
+                    "page-ripples",
+                    ripple_background(
+                        self.page,
+                        colors,
+                        [768, 576],
+                        egui::Rect::from_x_y_ranges(0.0..=1.0, 0.0..=1.0),
+                    ),
+                    egui::TextureOptions::LINEAR,
+                )
+            });
+            ui.painter().image(
+                texture.id(),
+                ui.clip_rect(),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
         Self::tile(
             &self.backdrop_texture,
             ui.painter(),
@@ -309,6 +348,46 @@ impl Theme {
             image[(3, 3)] = self.band_dot;
             image
         });
+    }
+
+    /// Sample a narrow band across the lower ripple field at the bar's aspect ratio.
+    /// Bake it into the base color so transparency applies to both in one pass.
+    pub fn dock_fill(&self, ui: &egui::Ui, rect: egui::Rect, radius: u8, opacity: f32) {
+        let base = self.dock.background.map_or(self.rail, |c| c.0);
+        let Some(colors) = self.ripple_colors else {
+            ui.painter()
+                .rect_filled(rect, radius, base.gamma_multiply(opacity));
+            return;
+        };
+        let vertical = rect.height() > rect.width();
+        // The longest, five-gauge bar in each direction at 1.5 texels per point.
+        const SCALE: f32 = 1.5;
+        let texture = self.dock_ripples[usize::from(vertical)].get_or_init(|| {
+            let (edge, region) = if vertical {
+                (
+                    qqq_engine::DockEdge::Left,
+                    egui::Rect::from_x_y_ranges(0.05..=0.13, 0.48..=1.0),
+                )
+            } else {
+                (
+                    qqq_engine::DockEdge::Top,
+                    egui::Rect::from_x_y_ranges(0.0..=0.60, 0.83..=0.875),
+                )
+            };
+            let size = crate::dock::bar_size(edge, true) * SCALE;
+            ui.ctx().load_texture(
+                "dock-ripples",
+                ripple_background(base, colors, [size.x as usize, size.y as usize], region),
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        // Keep the pattern scale fixed across DPI changes and crop shorter bars.
+        let uv =
+            egui::Rect::from_min_size(egui::Pos2::ZERO, rect.size() * SCALE / texture.size_vec2());
+        ui.painter().add(
+            egui::epaint::RectShape::filled(rect, radius, Color32::WHITE.gamma_multiply(opacity))
+                .with_texture(texture.id(), uv),
+        );
     }
 
     pub fn panel(
@@ -360,6 +439,45 @@ impl Theme {
             color: self.shadow,
         }
     }
+}
+
+/// A continuous wash behind the pixel motifs. The fixed resolution keeps the cache
+/// independent of window size, DPI and scroll position.
+fn ripple_background(
+    page: Color32,
+    [ice, violet, pink]: [Color32; 3],
+    [width, height]: [usize; 2],
+    region: egui::Rect,
+) -> egui::ColorImage {
+    let mut image = egui::ColorImage::filled([width, height], page);
+    for (i, pixel) in image.pixels.iter_mut().enumerate() {
+        let egui::Pos2 { x, y } = region.lerp_inside(vec2(
+            (i % width) as f32 / width as f32,
+            (i / width) as f32 / height as f32,
+        ));
+        // Bend the contours together so adjacent lines follow the same folds.
+        let u = x + 0.045 * (8.0 * y + 3.0 * x).sin();
+        let v = y + 0.042 * (12.0 * x - 3.0 * y).sin() + 0.012 * (29.0 * x + 6.0 * y).sin();
+        for (cx, cy, radius, strength) in [
+            (0.87, 0.04, 0.65, 0.17),
+            (0.12, 0.84, 0.72, 0.19),
+            (0.96, 1.04, 0.56, 0.14),
+        ] {
+            let delta = vec2((u - cx) * 1.16, v - cy);
+            let falloff = 1.0 - delta.length_sq() / (radius * radius);
+            if falloff <= 0.0 {
+                continue;
+            }
+            let distance = delta.length();
+            // The wide bands change hue much more slowly than the fine concentric ribs.
+            let hue = (distance * 22.0 + 4.0 * u - 3.0 * v).sin();
+            let color = lerp(violet, if hue > 0.0 { ice } else { pink }, hue.abs());
+            let ridge = 0.5 + 0.5 * (distance * std::f32::consts::TAU * 98.0).cos();
+            let opacity = strength * falloff * falloff * (0.28 + 0.72 * ridge * ridge);
+            *pixel = lerp(*pixel, color, opacity);
+        }
+    }
+    image
 }
 
 pub fn animations(ctx: &egui::Context, enabled: bool) {
@@ -762,7 +880,7 @@ impl Theme {
         }
     }
 
-    /// Keep labels readable even at full load on dark panels.
+    /// Heat tiles and their legend use the same range, with room for the text on top.
     pub fn core_fill(&self, usage: f64) -> Color32 {
         let t = (usage / 100.0).clamp(0.0, 1.0) as f32;
         let (tone, intensity) = if t < 0.6 {
@@ -770,11 +888,7 @@ impl Theme {
         } else {
             (self.accent, (t - 0.6) / 0.4)
         };
-        lerp(
-            tone.soft,
-            tone.main,
-            intensity * if self.dark { 0.26 } else { 1.0 },
-        )
+        lerp(tone.soft, tone.main, intensity * self.heat_intensity)
     }
 
     pub fn fps_color(&self, fps: f64, normal: Color32) -> Color32 {

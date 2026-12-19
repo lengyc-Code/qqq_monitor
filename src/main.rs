@@ -161,8 +161,7 @@ fn run() -> Result<(), String> {
         && args
             .iter()
             .any(|s| s == qqq_platform_windows::AUTOSTART_ARGUMENT);
-    // An empty icon keeps eframe's default icon off the window; the embedded resource icon
-    // is applied once the window exists.
+    // The active theme sets the native title-bar and taskbar icons before the first frame.
     let viewport = qqq_ui::viewport(&config).with_icon(eframe::egui::IconData::default());
     let mut options = eframe::NativeOptions {
         centered: viewport.position.is_none(),
@@ -171,6 +170,12 @@ fn run() -> Result<(), String> {
     };
     let mut setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+    // DirectComposition preserves per-pixel alpha when the main window docks.
+    setup
+        .instance_descriptor
+        .backend_options
+        .dx12
+        .presentation_system = eframe::wgpu::Dx12SwapchainKind::DxgiFromVisual;
     setup.power_preference = eframe::wgpu::PowerPreference::LowPower;
     options.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(setup);
     let client = runtime.client();
@@ -187,6 +192,7 @@ fn run() -> Result<(), String> {
             hide_icon: qqq_platform_windows::hide_tray,
             balloon: qqq_platform_windows::show_balloon,
             taskbar_button: qqq_platform_windows::set_taskbar_button,
+            dock_frame: qqq_platform_windows::set_dock_frame,
             cloak: qqq_platform_windows::cloak_window,
         },
         input: Input {
@@ -218,7 +224,6 @@ fn run() -> Result<(), String> {
             if let Ok(handle) = cc.window_handle()
                 && let RawWindowHandle::Win32(handle) = handle.as_raw()
             {
-                qqq_platform_windows::set_window_icon(handle.hwnd.get());
                 let context = cc.egui_ctx.clone();
                 tray = qqq_platform_windows::attach_tray(handle.hwnd.get(), move || {
                     context.request_repaint()

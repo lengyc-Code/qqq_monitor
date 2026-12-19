@@ -165,7 +165,7 @@ fn in_flight_limit_is_explicit_and_shutdown_flushes_accepted_save() {
         minimize_to_tray: false,
         autostart_to_tray: false,
         dock: Some(DockEdge::Left),
-        dock_position: Some([12.0, 240.0]),
+        dock_positions: [(DockEdge::Left, [12.0, 240.0])].into(),
         ..Default::default()
     };
     client
@@ -183,13 +183,16 @@ fn config_recovers_fields_and_preserves_corrupt_file_until_explicit_save() {
     let scratch = Scratch::new();
     fs::write(
         scratch.config(),
-        "sampling_ms = 'bad'\nanimations = false\nhistory_secs = 300\n",
+        "sampling_ms = 'bad'\nanimations = false\nhistory_secs = 300\n\
+         dock_background_transparency = 101\ndock_border_transparency = 45\n",
     )
     .unwrap();
     let loaded = ConfigStore::load(scratch.config());
     assert_eq!(loaded.config.sampling_ms, 1000);
     assert!(!loaded.config.animations);
     assert_eq!(loaded.config.history_secs, 300);
+    assert_eq!(loaded.config.dock_background_transparency, None);
+    assert_eq!(loaded.config.dock_border_transparency, Some(45));
     assert_eq!(loaded.config.theme, DEFAULT_THEME);
     fs::write(
         scratch.config(),
@@ -211,6 +214,33 @@ fn config_recovers_fields_and_preserves_corrupt_file_until_explicit_save() {
 }
 
 #[test]
+fn dock_positions_survive_expanding_and_restarting() {
+    let scratch = Scratch::new();
+    fs::write(
+        scratch.config(),
+        "dock = 'right'\ndock_position = [1868.0, 225.5]\n",
+    )
+    .unwrap();
+    let mut loaded = ConfigStore::load(scratch.config());
+    assert!(loaded.warning.is_none());
+    assert_eq!(
+        loaded.config.dock_positions[&DockEdge::Right],
+        [1868.0, 225.5]
+    );
+
+    loaded.config.dock = None;
+    loaded
+        .config
+        .dock_positions
+        .insert(DockEdge::Top, [-1120.0, 0.0]);
+    loaded.store.save(&loaded.config, false).unwrap();
+    let reopened = ConfigStore::load(scratch.config());
+    assert!(reopened.warning.is_none());
+    assert_eq!(reopened.config.dock, None);
+    assert_eq!(reopened.config.dock_positions, loaded.config.dock_positions);
+}
+
+#[test]
 fn every_setting_round_trips() {
     // Naming every field makes a new setting extend this test, and every value differs
     // from its default, so a setting the loader leaves out fails the comparison. Options
@@ -228,7 +258,14 @@ fn every_setting_round_trips() {
         minimize_to_tray: false,
         autostart_to_tray: false,
         dock: Some(DockEdge::Right),
-        dock_position: Some([1800.0, 0.0]),
+        dock_positions: [
+            (DockEdge::Top, [234.5, 0.0]),
+            (DockEdge::Left, [-1920.0, 120.0]),
+            (DockEdge::Right, [1800.0, 385.0]),
+        ]
+        .into(),
+        dock_background_transparency: Some(100),
+        dock_border_transparency: Some(0),
         frame_monitoring: true,
         screenshot_hotkey: "Shift+F12".into(),
         screenshot_hotkey_enabled: false,

@@ -21,18 +21,18 @@ impl DesktopApp {
                 (&pixel::ICON_MEMORY, t.memory_in_use, skin.accent),
                 &format_value(view.value("memory", "used"), Unit::Bytes),
                 &(t.share_of_total)(&format_value(usage, Unit::Percent)),
-                usage.map(|u| (u, skin.level_color(u, skin.accent.main))),
+                usage.map(|u| (u, skin.load_meter(u, skin.accent.main))),
             );
             stat_card(
                 &mut uis[1],
                 (&pixel::ICON_HEART, t.available, skin.secondary),
                 &format_value(available, Unit::Bytes),
                 &(t.allocatable)(&format_value(available_percent, Unit::Percent)),
-                available_percent.map(|p| (p, skin.secondary.main)),
+                available_percent.map(|p| (p, skin.capacity_meter(skin.secondary.main))),
             );
             stat_card(
                 &mut uis[2],
-                (&pixel::ICON_STAR, t.memory_total, skin.accent),
+                (&pixel::ICON_STAR, t.memory_total, skin.total),
                 &format_value(total, Unit::Bytes),
                 t.memory_total_detail,
                 None,

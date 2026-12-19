@@ -147,17 +147,17 @@ try {
     $images = Join-Path $docs 'images'
     New-Item -ItemType Directory -Path $images | Out-Null
     Copy-Item -LiteralPath 'docs\ARCHITECTURE.md', 'docs\TECHNICAL_PLAN.md', 'docs\IMPLEMENTATION_PLAN.md' -Destination $docs
-    Copy-Item -LiteralPath 'docs\images\icon.png', 'docs\images\mascot-moods.png' -Destination $images
+    Copy-Item -LiteralPath 'docs\images\icon.png', 'docs\images\theme-icons.png', 'docs\images\mascot-moods.png' -Destination $images
     foreach ($language in 'en', 'zh-CN', 'ja') {
         foreach ($view in 'overview', 'remote', 'dock-top', 'dock-right') {
             Copy-Item -LiteralPath "docs\images\$view.$language.png" -Destination $images
         }
     }
     # Ship the project packs and their guide. Other local packs belong to this installation.
-    foreach ($pack in 'mint', 'luna', 'momo') {
+    foreach ($pack in 'mint', 'elyms', 'luna', 'momo') {
         $destination = Join-Path $stage "themes\$pack"
         New-Item -ItemType Directory -Path $destination | Out-Null
-        Copy-Item -LiteralPath "themes\$pack\theme.toml", "themes\$pack\mascot.png" -Destination $destination
+        Copy-Item -LiteralPath "themes\$pack\theme.toml", "themes\$pack\mascot.png", "themes\$pack\window.ico" -Destination $destination
         if (Test-Path -LiteralPath "themes\$pack\about.png") {
             Copy-Item -LiteralPath "themes\$pack\about.png" -Destination $destination
         }

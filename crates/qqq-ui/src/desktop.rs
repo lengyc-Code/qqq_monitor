@@ -62,6 +62,9 @@ pub struct Shell {
     /// Shows or removes the taskbar button of the visible window; `false` while the window
     /// has not appeared yet.
     pub taskbar_button: fn(bool) -> bool,
+    /// Refreshes the transparent mini bar surface or restores the normal system frame.
+    /// Returns false until the mini bar is visible.
+    pub dock_frame: fn(bool) -> bool,
     /// Cloaks or reveals the application window: the compositor draws nothing of a cloaked
     /// window, whose visibility stays as it is.
     pub cloak: fn(bool),

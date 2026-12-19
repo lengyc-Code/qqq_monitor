@@ -267,45 +267,49 @@ impl DesktopApp {
         for (index, rule) in rules.iter().enumerate() {
             theme::card().show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let mut enabled = rule.enabled;
-                    if ui
-                        .checkbox(&mut enabled, "")
-                        .on_hover_text(t.alert_enabled)
-                        .changed()
-                    {
-                        changed = Some((index, enabled));
-                    }
-                    pixel::icon(ui, &pixel::ICON_BELL, 1.5, skin.ink, skin.highlight.main);
-                    let size =
-                        |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 30.0, 30.0);
-                    let (edit, remove) = (size(ui, t.alert_edit), size(ui, t.alert_remove));
-                    let room = (ui.available_width() - edit.x - remove.x - 24.0).max(0.0);
-                    let title = format!(
-                        "{} · {}",
-                        rule_device(view, &self.active_config.remote_hosts, rule),
-                        i18n::metric(&rule.metric)
-                    );
-                    ui.allocate_ui(vec2(room, 30.0), |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(title)
-                                    .font(theme::typefaces(ui).section.clone())
-                                    .strong(),
-                            )
-                            .truncate(),
-                        );
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), 30.0),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let size =
+                            |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 30.0, 30.0);
+                        let (edit, remove) = (size(ui, t.alert_edit), size(ui, t.alert_remove));
                         if theme::pixel_button(ui, t.alert_remove, None, false, remove).clicked() {
                             removed = Some(index);
                         }
                         if theme::pixel_button(ui, t.alert_edit, None, false, edit).clicked() {
                             self.alerts.editor = Some(Editor::new(Some(rule)));
                         }
-                    });
-                });
+                        ui.add_space(8.0);
+                        ui.push_id(&rule.id, |ui| {
+                            let mut enabled = rule.enabled;
+                            if ui
+                                .add(theme::switch(&mut enabled, t.alert_enabled))
+                                .changed()
+                            {
+                                changed = Some((index, enabled));
+                            }
+                        });
+                        // The controls keep their natural width even for long remote device names.
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            pixel::icon(ui, &pixel::ICON_BELL, 1.5, skin.ink, skin.highlight.main);
+                            let title = format!(
+                                "{} · {}",
+                                rule_device(view, &self.active_config.remote_hosts, rule),
+                                i18n::metric(&rule.metric)
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(title)
+                                        .font(theme::typefaces(ui).section.clone())
+                                        .strong(),
+                                )
+                                .truncate(),
+                            );
+                        });
+                    },
+                );
                 let unit = alert_unit(&rule.metric);
                 let current = alert_device(view, rule)
                     .and_then(|device| view.value(&device.id, &rule.metric));
@@ -480,7 +484,7 @@ impl DesktopApp {
                 }
             });
             if editing {
-                ui.checkbox(&mut editor.enabled, t.alert_enabled);
+                ui.add(theme::switch(&mut editor.enabled, t.alert_enabled));
             }
             if let Some(error) = &editor.error {
                 ui.label(

@@ -6,11 +6,11 @@
 
 use crate::{
     i18n, pixel,
-    theme::{self, SideStyle, TopStyle},
+    theme::{self, BarStyle, SideStyle},
 };
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Vec2, pos2, vec2};
 use qqq_domain::SampleState;
-use qqq_engine::{DockEdge, MonitorView};
+use qqq_engine::{AppConfig, DockEdge, MonitorView};
 
 /// Frame rate that lights a whole strip or ring.
 const FULL_FPS: f64 = 120.0;
@@ -33,11 +33,11 @@ impl Gauge {
     }
 
     /// Color of the lit segments: warm for a high load or a low frame rate.
-    fn color(&self, skin: &theme::Theme) -> Color32 {
+    fn paint(&self, skin: &theme::Theme) -> theme::MeterPaint {
         match self.value {
-            Some(value) if self.live && self.percent => skin.level_color(value, self.normal),
-            Some(fps) if self.live => skin.fps_color(fps, self.normal),
-            _ => skin.dock.label.map_or(skin.rail_muted, |c| c.0),
+            Some(value) if self.live && self.percent => skin.load_meter(value, self.normal),
+            Some(fps) if self.live => skin.fps_meter(fps, self.normal),
+            _ => theme::MeterPaint::Flat(skin.dock.label.map_or(skin.rail_muted, |c| c.0)),
         }
     }
 
@@ -63,6 +63,18 @@ fn reading(view: &MonitorView, device: &str, metric: &str) -> (Option<f64>, bool
     }
 }
 
+fn cpu_gauge(skin: &theme::Theme, view: &MonitorView) -> Gauge {
+    let (value, live) = reading(view, "cpu", "usage");
+    Gauge {
+        icon: "cpu",
+        label: "CPU",
+        normal: skin.dock.cpu.map_or(skin.primary.main, |c| c.0),
+        value,
+        percent: true,
+        live,
+    }
+}
+
 fn gauges(skin: &theme::Theme, view: &MonitorView, gpu: &str, frames: bool) -> Vec<Gauge> {
     let t = i18n::t();
     let gauge = |icon, label, normal, (value, live)| Gauge {
@@ -74,12 +86,7 @@ fn gauges(skin: &theme::Theme, view: &MonitorView, gpu: &str, frames: bool) -> V
         live,
     };
     let mut gauges = vec![
-        gauge(
-            "cpu",
-            "CPU",
-            skin.dock.cpu.map_or(skin.primary.main, |c| c.0),
-            reading(view, "cpu", "usage"),
-        ),
+        cpu_gauge(skin, view),
         gauge(
             "memory",
             t.memory_short,
@@ -105,7 +112,7 @@ fn gauges(skin: &theme::Theme, view: &MonitorView, gpu: &str, frames: bool) -> V
             ..gauge(
                 "frames",
                 "FPS",
-                skin.dock.fps.map_or(skin.primary.main, |c| c.0),
+                skin.dock.fps.map_or(skin.fps.main, |c| c.0),
                 reading(view, "frames", "fps"),
             )
         });
@@ -113,25 +120,60 @@ fn gauges(skin: &theme::Theme, view: &MonitorView, gpu: &str, frames: bool) -> V
     gauges
 }
 
-/// Draws the bar into the whole window, with the readings of graphics card `gpu` and,
-/// with `frames`, the frame rate. Returns true when the full window should come back.
+/// Paint the background and border in disjoint areas so each can be hidden independently.
+fn backdrop(
+    ui: &egui::Ui,
+    skin: &theme::Theme,
+    rect: Rect,
+    background: Option<u8>,
+    border: Option<u8>,
+) {
+    let ctx = ui.ctx();
+    let rect = pixel::snap_rect(ctx, rect);
+    let dock = &skin.dock;
+    let opacity = |percent: u8| 1.0 - f32::from(percent) / 100.0;
+    let fill = opacity(background.unwrap_or(dock.background_transparency));
+    let outline = dock
+        .border
+        .map_or(skin.primary.main, |c| c.0)
+        .gamma_multiply(opacity(border.unwrap_or(dock.border_transparency)));
+    let radius = skin.radius.min((rect.height() * 0.33) as u8);
+    let width = pixel::unit(ctx, if radius == 0 { 2.0 } else { 1.0 });
+    let inner = rect.shrink(width);
+    if fill > 0.0 {
+        skin.dock_fill(ui, inner, radius.saturating_sub(width.round() as u8), fill);
+    }
+    if radius == 0 {
+        for strip in [
+            Rect::from_x_y_ranges(inner.x_range(), rect.top()..=inner.top()),
+            Rect::from_x_y_ranges(inner.x_range(), inner.bottom()..=rect.bottom()),
+            Rect::from_x_y_ranges(rect.left()..=inner.left(), inner.y_range()),
+            Rect::from_x_y_ranges(inner.right()..=rect.right(), inner.y_range()),
+        ] {
+            ui.painter().rect_filled(strip, 0.0, outline);
+        }
+    } else {
+        ui.painter()
+            .rect_stroke(rect, radius, (width, outline), egui::StrokeKind::Inside);
+    }
+}
+
+/// Draw the bar into the whole window. Returns true when the full window should come back.
 pub fn show(
     ui: &mut egui::Ui,
     skin: &theme::Theme,
     view: &MonitorView,
     edge: DockEdge,
     gpu: &str,
-    frames: bool,
+    config: &AppConfig,
 ) -> bool {
-    let background = skin.dock.background.map_or(skin.rail, |c| c.0);
-    let outline = skin.dock.border.map_or(skin.primary.main, |c| c.0);
     let mut restore = false;
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(background))
+        .frame(egui::Frame::NONE)
         .show(ui, |ui| {
             let ctx = ui.ctx().clone();
             let rect = ui.max_rect();
-            let gauges = gauges(skin, view, gpu, frames);
+            let gauges = gauges(skin, view, gpu, config.frame_monitoring);
             let response = ui
                 .interact(rect, ui.id().with("dock-bar"), Sense::click_and_drag())
                 .on_hover_cursor(egui::CursorIcon::Grab);
@@ -147,11 +189,15 @@ pub fn show(
             response
                 .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &summary));
 
-            let border = pixel::unit(&ctx, 2.0);
-            ui.painter()
-                .add(skin.panel(&ctx, rect, background, outline, None));
+            backdrop(
+                ui,
+                skin,
+                rect,
+                config.dock_background_transparency,
+                config.dock_border_transparency,
+            );
             let mut shapes = Vec::new();
-            let inner = rect.shrink(border);
+            let inner = rect.shrink(pixel::unit(&ctx, 2.0));
             let button = match edge {
                 DockEdge::Top => horizontal(ui, &mut shapes, inner, &gauges, skin),
                 DockEdge::Left | DockEdge::Right => vertical(ui, &mut shapes, inner, &gauges, skin),
@@ -168,6 +214,35 @@ pub fn show(
     restore
 }
 
+/// Show the live CPU cell over a checkerboard in the settings page.
+pub fn preview(ui: &mut egui::Ui, view: &MonitorView, background: Option<u8>, border: Option<u8>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(128.0, 40.0), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let skin = theme::current(ui.ctx());
+    let shades = [0.14, 0.30].map(|t| theme::lerp(skin.paper, skin.ink, t));
+    ui.painter().rect_filled(rect, 0.0, shades[0]);
+    for y in 0..5 {
+        for x in (y % 2..16).step_by(2) {
+            let min = rect.min + vec2(x as f32, y as f32) * 8.0;
+            ui.painter()
+                .rect_filled(Rect::from_min_size(min, Vec2::splat(8.0)), 0.0, shades[1]);
+        }
+    }
+    let bar = rect.shrink(3.0);
+    backdrop(ui, &skin, bar, background, border);
+    let mut shapes = Vec::new();
+    horizontal_gauge(
+        ui,
+        &mut shapes,
+        bar.shrink(pixel::unit(ui.ctx(), 2.0)),
+        &cpu_gauge(&skin, view),
+        &skin,
+    );
+    ui.painter().extend(shapes);
+}
+
 /// One row: grip, the gauges with icon, label, value and level strip, then the
 /// expand button. Returns the button's rect.
 fn horizontal(
@@ -178,10 +253,6 @@ fn horizontal(
     skin: &theme::Theme,
 ) -> Rect {
     let ctx = ui.ctx();
-    let thickness = skin
-        .dock
-        .thickness
-        .map_or_else(|| pixel::unit(ctx, 2.0) * 1.5, f32::from);
     let grip = Rect::from_min_size(inner.min, vec2(16.0, inner.height()));
     let edge = skin.dock.separator.map_or(skin.rail_edge, |c| c.0);
     grip_dots(ctx, shapes, grip.center(), [2, 4], edge);
@@ -206,26 +277,41 @@ fn horizontal(
                 edge,
             );
         }
-        let row = cell.top() + 12.0 - (thickness - 3.0).max(0.0) * 0.5;
-        let x = icon_label(ui, shapes, pos2(cell.left() + 8.0, row), gauge, skin);
-        let text = gauge.text();
-        let font = &skin.fonts.named("dock").value;
-        let bounds = vec2((cell.right() - x - 10.0).max(1.0), 16.0);
-        let (ink, shadow) = value_colors(gauge, skin);
-        let line = font.layout(ui, &text, "", font.font.size * (2.0 / 3.0), bounds, ink);
-        let size = line.size();
-        let at = pos2(
-            (cell.right() - 8.0 - size.x).max(x + 4.0),
-            row - size.y * 0.5,
-        );
-        line.paint(shapes, pixel::snap(ctx, at), ink, shadow);
-        let strip = Rect::from_min_max(
-            pos2(cell.left() + 8.0, cell.bottom() - 4.0 - thickness),
-            pos2(cell.right() - 8.0, cell.bottom() - 4.0),
-        );
-        level_strip(ctx, shapes, strip, gauge, skin);
+        horizontal_gauge(ui, shapes, cell, gauge, skin);
     }
     button
+}
+
+fn horizontal_gauge(
+    ui: &egui::Ui,
+    shapes: &mut Vec<Shape>,
+    cell: Rect,
+    gauge: &Gauge,
+    skin: &theme::Theme,
+) {
+    let ctx = ui.ctx();
+    let thickness = skin
+        .dock
+        .thickness
+        .map_or_else(|| pixel::unit(ctx, 2.0) * 1.5, f32::from);
+    let row = cell.top() + 12.0 - (thickness - 3.0).max(0.0) * 0.5;
+    let x = icon_label(ui, shapes, pos2(cell.left() + 8.0, row), gauge, skin);
+    let text = gauge.text();
+    let font = &skin.fonts.named("dock").value;
+    let bounds = vec2((cell.right() - x - 10.0).max(1.0), 16.0);
+    let (ink, shadow) = value_colors(gauge, skin);
+    let line = font.layout(ui, &text, "", font.font.size * (2.0 / 3.0), bounds, ink);
+    let size = line.size();
+    let at = pos2(
+        (cell.right() - 8.0 - size.x).max(x + 4.0),
+        row - size.y * 0.5,
+    );
+    line.paint(shapes, pixel::snap(ctx, at), ink, shadow);
+    let strip = Rect::from_min_max(
+        pos2(cell.left() + 8.0, cell.bottom() - 4.0 - thickness),
+        pos2(cell.right() - 8.0, cell.bottom() - 4.0),
+    );
+    level_strip(ctx, shapes, strip, gauge, skin);
 }
 
 /// Grip, the dials stacked, then the expand button. Returns the button's rect.
@@ -263,7 +349,14 @@ fn vertical(
             }
             SideStyle::Arc | SideStyle::Dial => {
                 if skin.dock.side == SideStyle::Arc {
-                    arc(shapes, center, radius, thickness, gauge, skin);
+                    gauge.paint(skin).arc(
+                        shapes,
+                        center,
+                        radius,
+                        thickness,
+                        gauge.share(),
+                        skin.dock.track.map_or(skin.rail_hover, |c| c.0),
+                    );
                 } else {
                     dial(ctx, shapes, center, radius, thickness, gauge, skin);
                 }
@@ -279,8 +372,8 @@ fn vertical(
             ui,
             &text,
             "",
-            fonts.value.font.size * (2.0 / 3.0),
-            vec2(width, 17.0),
+            fonts.value.font.size * 0.8,
+            vec2(width, 20.0),
             ink,
         );
         let offset = if skin.dock.side == SideStyle::Bar {
@@ -307,32 +400,6 @@ fn vertical(
     button
 }
 
-/// A smooth arc and a pixel dial share a 270° sweep and a gap for the label.
-fn arc(
-    shapes: &mut Vec<Shape>,
-    center: Pos2,
-    radius: f32,
-    thickness: f32,
-    gauge: &Gauge,
-    skin: &theme::Theme,
-) {
-    let mut draw = |share: f32, color| {
-        let steps = (share * 48.0).ceil() as usize;
-        if steps == 0 {
-            return;
-        }
-        let points = (0..=steps)
-            .map(|i| {
-                let angle = (135.0 + 270.0 * share * i as f32 / steps as f32).to_radians();
-                center + Vec2::angled(angle) * (radius - thickness * 0.5)
-            })
-            .collect();
-        shapes.push(Shape::line(points, egui::Stroke::new(thickness, color)));
-    };
-    draw(1.0, skin.dock.track.map_or(skin.rail_hover, |c| c.0));
-    draw(gauge.share(), gauge.color(skin));
-}
-
 fn dial(
     ctx: &egui::Context,
     shapes: &mut Vec<Shape>,
@@ -351,7 +418,7 @@ fn dial(
     let outer = radius / cell;
     let inner = outer - (thickness / cell).max(1.0);
     let lit = (gauge.share() * segments).ceil();
-    let color = gauge.color(skin);
+    let color = gauge.paint(skin).tip();
     let track = skin.dock.track.map_or(skin.rail_hover, |c| c.0);
     pixel::sprite(shapes, origin, cell, [cells, cells], |x, y| {
         let (dx, dy) = (x as f32 + 0.5 - middle, y as f32 + 0.5 - middle);
@@ -438,17 +505,12 @@ fn value_colors(gauge: &Gauge, skin: &theme::Theme) -> (Color32, Option<Color32>
 }
 
 fn solid_strip(shapes: &mut Vec<Shape>, rect: Rect, gauge: &Gauge, skin: &theme::Theme) {
-    let radius = rect.height() * 0.5;
-    shapes.push(Shape::rect_filled(
+    gauge.paint(skin).strip(
+        shapes,
         rect,
-        radius,
+        gauge.share(),
         skin.dock.track.map_or(skin.rail_hover, |c| c.0),
-    ));
-    let width = rect.width() * gauge.share();
-    if width > 0.0 {
-        let lit = Rect::from_min_size(rect.min, vec2(width, rect.height()));
-        shapes.push(Shape::rect_filled(lit, radius, gauge.color(skin)));
-    }
+    );
 }
 
 fn level_strip(
@@ -459,7 +521,7 @@ fn level_strip(
     skin: &theme::Theme,
 ) {
     let rect = pixel::snap_rect(ctx, rect);
-    if skin.dock.top == TopStyle::Solid {
+    if skin.dock.top == BarStyle::Solid {
         solid_strip(shapes, rect, gauge, skin);
         return;
     }
@@ -468,7 +530,7 @@ fn level_strip(
     let segments = skin.dock.segments.unwrap_or(auto);
     let pitch = (rect.width() + gap) / f32::from(segments);
     let lit = (gauge.share() * f32::from(segments)).ceil() as u8;
-    let color = gauge.color(skin);
+    let color = gauge.paint(skin).tip();
     let track = skin.dock.track.map_or(skin.rail_panel, |c| c.0);
     for index in 0..segments {
         let segment = Rect::from_min_size(

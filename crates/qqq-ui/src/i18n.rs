@@ -46,6 +46,9 @@ pub struct Strings {
     /// Sampling interval and session length, both in seconds.
     pub timing: fn(f64, f64) -> String,
     pub minibar: &'static str,
+    pub background_transparency: &'static str,
+    pub border_transparency: &'static str,
+    pub follow_theme: &'static str,
     /// Number of firing alert rules.
     pub alerts_firing: fn(usize) -> String,
     pub dock_top: &'static str,
@@ -202,8 +205,10 @@ pub struct Strings {
     pub network_note: &'static str,
 
     // Settings.
-    pub preferences: &'static str,
-    pub theme: &'static str,
+    pub appearance: &'static str,
+    pub monitoring: &'static str,
+    pub window_startup: &'static str,
+    pub pending_changes: &'static str,
     pub theme_folder: &'static str,
     pub theme_reload: &'static str,
     pub theme_loading: &'static str,
@@ -222,6 +227,7 @@ pub struct Strings {
     pub autostart: &'static str,
     pub autostart_option: &'static str,
     pub autostart_to_tray_option: &'static str,
+    pub autostart_required: &'static str,
     pub frame_monitoring: &'static str,
     pub frame_monitoring_option: &'static str,
     pub apply_save: &'static str,

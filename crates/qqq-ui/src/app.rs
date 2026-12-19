@@ -170,6 +170,8 @@ pub struct DesktopApp {
     /// The settings in effect, which the GUI reads and saves.
     active_config: AppConfig,
     themes: theme::ThemePacks,
+    #[cfg(windows)]
+    icon_scale: f64,
     network: String,
     disk: String,
     core: String,
@@ -242,6 +244,11 @@ impl DesktopApp {
         let skin = themes.resolve(&config.theme);
         theme::install_fonts(&cc.egui_ctx, skin, (desktop.system.ui_font)(language.tag()));
         theme::apply(&cc.egui_ctx, skin, config.animations);
+        #[cfg(windows)]
+        let icon_scale = cc.winit_window().map_or(0.0, |window| {
+            skin.window_icons.install(window);
+            window.scale_factor()
+        });
         let context = cc.egui_ctx.clone();
         let asleep = Arc::new(AtomicBool::new(false));
         let wake = Arc::clone(&asleep);
@@ -273,6 +280,8 @@ impl DesktopApp {
         );
         Self {
             dock: dock::Dock::new(&config),
+            #[cfg(windows)]
+            icon_scale,
             shots: shots::Shots::new(
                 &cc.egui_ctx,
                 data_directory().join("screenshots"),
@@ -554,10 +563,9 @@ impl DesktopApp {
                         .font(theme::typefaces(ui).detail.clone()),
                 );
             });
-            if !matches!(
-                self.page,
-                Page::Processes | Page::Alerts | Page::Tools | Page::Settings
-            ) {
+            if self.page == Page::Settings {
+                self.settings_actions(ui);
+            } else if !matches!(self.page, Page::Processes | Page::Alerts | Page::Tools) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for (secs, label) in [
@@ -617,6 +625,14 @@ impl DesktopApp {
 }
 
 impl eframe::App for DesktopApp {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        if self.dock.edge().is_some() {
+            [0.0; 4]
+        } else {
+            visuals.window_fill().to_normalized_gamma_f32()
+        }
+    }
+
     fn on_exit(&mut self) {
         // A screenshot taken or a note typed just before exiting is still written.
         note::lock(&self.note).notes.flush(true);
@@ -624,7 +640,7 @@ impl eframe::App for DesktopApp {
         note::lock(&self.note).notes.finish(Duration::from_secs(2));
         self.clips.finish(Duration::from_secs(2));
     }
-    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if let Some(view) = self.client.try_latest_view() {
             self.view = view;
         }
@@ -683,7 +699,7 @@ impl eframe::App for DesktopApp {
         self.dock
             .set_frames(ctx, &self.desktop, self.active_config.frame_monitoring);
         self.dock
-            .update(ctx, &self.desktop, self.active_config.edge_docking);
+            .update(ctx, frame, &self.desktop, self.active_config.edge_docking);
         if !self.closing && ctx.input(|i| i.viewport().close_requested()) {
             self.closing = true;
             if self.capture.is_none() {
@@ -709,7 +725,11 @@ impl eframe::App for DesktopApp {
             if let egui::Event::Screenshot { image, .. } = event
                 && let Some(capture) = &self.capture
             {
-                let pixels: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+                let pixels: Vec<u8> = image
+                    .pixels
+                    .iter()
+                    .flat_map(|p| p.to_srgba_unmultiplied())
+                    .collect();
                 if let Err(error) = image::save_buffer(
                     &capture.path,
                     &pixels,
@@ -723,14 +743,23 @@ impl eframe::App for DesktopApp {
             }
         }
     }
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let skin = theme::current(ui.ctx());
         self.paint_desktop(ui, &skin);
         // Install the complete snapshot after painting, including when the window
         // was docked or hidden while a background reload was in progress.
         self.themes.poll(ui.ctx());
         let next = self.themes.resolve(&self.active_config.theme);
-        if !Arc::ptr_eq(&skin, next) {
+        let changed = !Arc::ptr_eq(&skin, next);
+        #[cfg(windows)]
+        if let Some(window) = frame.winit_window()
+            && (changed || self.icon_scale != window.scale_factor())
+        {
+            next.window_icons.install(window);
+            self.icon_scale = window.scale_factor();
+            self.tray.refresh_icon(&self.desktop);
+        }
+        if changed {
             if skin.fonts.custom() || next.fonts.custom() {
                 theme::install_fonts(
                     ui.ctx(),
@@ -759,14 +788,7 @@ impl DesktopApp {
         let t = i18n::t();
         let view = Arc::clone(&self.view);
         if let Some(edge) = self.dock.edge() {
-            if minibar::show(
-                ui,
-                skin,
-                &view,
-                edge,
-                &self.gpu,
-                self.active_config.frame_monitoring,
-            ) {
+            if minibar::show(ui, skin, &view, edge, &self.gpu, &self.active_config) {
                 self.dock.restore(ui.ctx(), &self.desktop, None);
             }
             return;

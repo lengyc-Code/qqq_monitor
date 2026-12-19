@@ -71,6 +71,9 @@ pub const STRINGS: Strings = Strings {
     degraded: "Some sources unavailable",
     timing: |sampling, session| format!("Sampling {sampling:.1}s  ·  Session {session:.0}s"),
     minibar: "Mini bar",
+    background_transparency: "Background transparency",
+    border_transparency: "Border transparency",
+    follow_theme: "Use theme defaults",
     alerts_firing: |n| {
         if n == 1 {
             "1 alert firing".into()
@@ -208,9 +211,11 @@ pub const STRINGS: Strings = Strings {
     network_chart: "Network send and receive rate",
     network_note: "Only the selected interface is counted, so physical adapter and VPN traffic is never added twice; session traffic is the valid counter growth seen while the app runs.",
 
-    preferences: "Preferences",
-    theme: "Theme",
-    theme_folder: "Open folder",
+    appearance: "Appearance & language",
+    monitoring: "Monitoring",
+    window_startup: "Window & startup",
+    pending_changes: "Unapplied changes",
+    theme_folder: "Open themes folder",
     theme_reload: "Reload",
     theme_loading: "Loading…",
     theme_missing: |id| format!("Theme “{id}” is unavailable. Showing Mint Pixel."),
@@ -222,12 +227,13 @@ pub const STRINGS: Strings = Strings {
     animations: "Animations",
     animations_option: "Light animations and a bobbing mascot",
     edge_docking: "Edge docking",
-    edge_docking_option: "Dragging to the top or a side edge shows the mini bar",
+    edge_docking_option: "Drag to the top or sides to show the mini bar",
     minimize_to_tray: "Minimize to tray",
-    minimize_to_tray_option: "Minimizing leaves only an icon in the notification area",
+    minimize_to_tray_option: "Show only a tray icon when minimized",
     autostart: "Autostart",
     autostart_option: "Start QQQ Monitor when you sign in to Windows",
     autostart_to_tray_option: "Start hidden in the notification area",
+    autostart_required: "Turn on Autostart to change this option.",
     frame_monitoring: "Frame monitoring",
     frame_monitoring_option: "Count the frame rate and frame time of the foreground app and show FPS on the mini bar",
     apply_save: "Apply & save",
@@ -438,7 +444,7 @@ pub const STRINGS: Strings = Strings {
     open: "Open",
     delete: "Delete",
 
-    clip_option: "Record text, pictures and files copied to the clipboard",
+    clip_option: "Keep a history of copied text, images and files",
     clip_off: "Clipboard history is off. Once on, it records what you copy from then on.",
     clip_clear: "Clear history",
     clip_count: |n| match n {

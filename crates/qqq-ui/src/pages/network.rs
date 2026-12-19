@@ -40,8 +40,8 @@ impl DesktopApp {
             MetricCard {
                 title: t.send,
                 icon: &pixel::ICON_NETWORK,
-                tone: skin.primary,
-                series: &[(&send, skin.primary.main)],
+                tone: skin.network_send,
+                series: &[(&send, skin.network_send.main)],
                 detail: (t.session_sent)(&session(&send)),
                 template: RATE_TEMPLATE,
             }
@@ -56,7 +56,7 @@ impl DesktopApp {
             self.range,
             &[
                 (&receive, t.receive, skin.secondary.main),
-                (&send, t.send, skin.primary.main),
+                (&send, t.send, skin.network_send.main),
             ],
             200.0,
         );

@@ -31,8 +31,8 @@ impl DesktopApp {
             MetricCard {
                 title: t.write,
                 icon: &pixel::ICON_DISK,
-                tone: skin.accent,
-                series: &[(&write, skin.accent.main)],
+                tone: skin.disk_write,
+                series: &[(&write, skin.disk_write.main)],
                 detail: t.disk_write_detail.into(),
                 template: RATE_TEMPLATE,
             }
@@ -47,7 +47,7 @@ impl DesktopApp {
             self.range,
             &[
                 (&read, t.read, skin.highlight.main),
-                (&write, t.write, skin.accent.main),
+                (&write, t.write, skin.disk_write.main),
             ],
             140.0,
         );

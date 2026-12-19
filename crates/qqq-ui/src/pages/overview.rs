@@ -47,7 +47,7 @@ impl DesktopApp {
                     title: t.disk_read,
                     icon: &pixel::ICON_DISK,
                     tone: skin.highlight,
-                    series: &[(&read, skin.highlight.main), (&write, skin.accent.main)],
+                    series: &[(&read, skin.highlight.main), (&write, skin.disk_write.main)],
                     detail: format!("{} {}", t.write, current(&write, Unit::BytesPerSecond)),
                     template: RATE_TEMPLATE,
                 },
@@ -58,7 +58,10 @@ impl DesktopApp {
                     title: t.network_receive,
                     icon: &pixel::ICON_NETWORK,
                     tone: skin.secondary,
-                    series: &[(&receive, skin.secondary.main), (&send, skin.primary.main)],
+                    series: &[
+                        (&receive, skin.secondary.main),
+                        (&send, skin.network_send.main),
+                    ],
                     detail: format!("{} {}", t.send, current(&send, Unit::BytesPerSecond)),
                     template: RATE_TEMPLATE,
                 },
@@ -130,7 +133,7 @@ impl DesktopApp {
                 self.range,
                 &[
                     (&read, t.read, skin.highlight.main),
-                    (&write, t.write, skin.accent.main),
+                    (&write, t.write, skin.disk_write.main),
                 ],
                 110.0,
             );
@@ -143,7 +146,7 @@ impl DesktopApp {
                 self.range,
                 &[
                     (&receive, t.receive, skin.secondary.main),
-                    (&send, t.send, skin.primary.main),
+                    (&send, t.send, skin.network_send.main),
                 ],
                 110.0,
             );

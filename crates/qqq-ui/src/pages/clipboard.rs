@@ -47,13 +47,10 @@ impl DesktopApp {
         let on = self.active_config.clipboard_manager;
         theme::card().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            ui.scope(|ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                let mut enabled = on;
-                if ui.checkbox(&mut enabled, t.clip_option).changed() {
-                    self.apply_now(|config| config.clipboard_manager = enabled);
-                }
-            });
+            let mut enabled = on;
+            if ui.add(theme::switch(&mut enabled, t.clip_option)).changed() {
+                self.apply_now(|config| config.clipboard_manager = enabled);
+            }
             if !on {
                 ui.label(
                     RichText::new(t.clip_off)

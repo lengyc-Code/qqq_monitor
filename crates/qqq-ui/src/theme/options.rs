@@ -290,9 +290,10 @@ pub(super) fn icons(
     Ok(icons)
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum TopStyle {
+pub enum BarStyle {
+    #[default]
     Segments,
     Solid,
 }
@@ -308,7 +309,7 @@ pub enum SideStyle {
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DockStyle {
-    pub top: TopStyle,
+    pub top: BarStyle,
     pub side: SideStyle,
     pub segments: Option<u8>,
     pub thickness: Option<u8>,
@@ -316,6 +317,8 @@ pub struct DockStyle {
     pub shadow: bool,
     pub background: Option<Rgb>,
     pub border: Option<Rgb>,
+    pub background_transparency: u8,
+    pub border_transparency: u8,
     pub text: Option<Rgb>,
     pub label: Option<Rgb>,
     pub track: Option<Rgb>,
@@ -330,7 +333,7 @@ pub struct DockStyle {
 impl Default for DockStyle {
     fn default() -> Self {
         Self {
-            top: TopStyle::Segments,
+            top: BarStyle::Segments,
             side: SideStyle::Dial,
             segments: None,
             thickness: None,
@@ -338,6 +341,8 @@ impl Default for DockStyle {
             shadow: true,
             background: None,
             border: None,
+            background_transparency: 0,
+            border_transparency: 0,
             text: None,
             label: None,
             track: None,
@@ -358,6 +363,12 @@ impl DockStyle {
         }
         if self.thickness.is_some_and(|n| !(2..=6).contains(&n)) {
             return Err("dock.thickness: 2..6".into());
+        }
+        if self.background_transparency > 100 {
+            return Err("dock.background_transparency: 0..100".into());
+        }
+        if self.border_transparency > 100 {
+            return Err("dock.border_transparency: 0..100".into());
         }
         Ok(())
     }

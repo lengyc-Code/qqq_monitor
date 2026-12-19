@@ -398,7 +398,7 @@ pub fn stat_card(
     heading: (&pixel::Icon, &str, theme::Tone),
     value: &str,
     detail: &str,
-    bar: Option<(f64, Color32)>,
+    bar: Option<(f64, theme::MeterPaint)>,
 ) -> egui::Response {
     let skin = theme::current(ui.ctx());
     let (icon, title, tone) = heading;
@@ -416,7 +416,7 @@ pub fn stat_card(
                 .wrap(),
             );
             match bar {
-                Some((percent, color)) => segment_bar(ui, Some(percent), color, 16.0),
+                Some((percent, paint)) => progress_bar(ui, Some(percent), paint),
                 None => ui.add_space(16.0),
             }
         })
@@ -509,26 +509,52 @@ pub fn mini_bars(
     ui.painter().extend(shapes);
 }
 
-/// HP-style segmented bar for a percentage; unknown values draw an empty bar.
-pub fn segment_bar(ui: &mut egui::Ui, percent: Option<f64>, color: Color32, height: f32) {
+/// Percentage meter with a fixed layout height. An unknown value leaves the track empty.
+pub fn progress_bar(ui: &mut egui::Ui, percent: Option<f64>, paint: theme::MeterPaint) {
     let skin = theme::current(ui.ctx());
-    let ctx = ui.ctx().clone();
-    let unit = pixel::unit(&ctx, 2.0);
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    let rect = pixel::snap_rect(&ctx, rect);
-    let mut shapes = vec![skin.panel(&ctx, rect, skin.well, skin.outline, None)];
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+    let share = percent.unwrap_or_default() / 100.0;
+    let mut shapes = Vec::new();
+    match skin.progress {
+        theme::BarStyle::Solid => {
+            let track = pixel::snap_rect(ui.ctx(), rect.shrink2(vec2(0.0, 4.0)));
+            paint.strip(&mut shapes, track, share as f32, skin.line);
+        }
+        theme::BarStyle::Segments => {
+            segmented_bar(ui.ctx(), &mut shapes, rect, share, paint.tip(), &skin);
+        }
+    }
+    ui.painter().extend(shapes);
+    if let Some(percent) = percent {
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::ProgressIndicator,
+                true,
+                format!("{percent:.1}%"),
+            )
+        });
+    }
+}
+
+fn segmented_bar(
+    ctx: &egui::Context,
+    shapes: &mut Vec<egui::Shape>,
+    rect: egui::Rect,
+    share: f64,
+    color: Color32,
+    skin: &theme::Theme,
+) {
+    let unit = pixel::unit(ctx, 2.0);
+    let rect = pixel::snap_rect(ctx, rect);
+    shapes.push(skin.panel(ctx, rect, skin.well, skin.outline, None));
     let inner = rect.shrink(unit * 2.0);
     let segments = ((inner.width() / (unit * 5.0)).floor() as usize).clamp(8, 40);
     let gap = unit;
     let width = (inner.width() - gap * (segments - 1) as f32) / segments as f32;
-    let lit = percent
-        .map(|p| (p / 100.0 * segments as f64).ceil() as usize)
-        .unwrap_or(0)
-        .min(segments);
+    let lit = (share * segments as f64).ceil() as usize;
     for index in 0..segments {
-        let left = pixel::snap(&ctx, pos2(inner.left() + index as f32 * (width + gap), 0.0)).x;
-        let right = pixel::snap(&ctx, pos2(left + width, 0.0)).x;
+        let left = pixel::snap(ctx, pos2(inner.left() + index as f32 * (width + gap), 0.0)).x;
+        let right = pixel::snap(ctx, pos2(left + width, 0.0)).x;
         let segment = egui::Rect::from_x_y_ranges(left..=right, inner.y_range());
         shapes.push(egui::Shape::rect_filled(
             segment,
@@ -543,16 +569,6 @@ pub fn segment_bar(ui: &mut egui::Ui, percent: Option<f64>, color: Color32, heig
                 theme::lerp(color, skin.rail_text, 0.45),
             ));
         }
-    }
-    ui.painter().extend(shapes);
-    if let Some(percent) = percent {
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::ProgressIndicator,
-                true,
-                format!("{percent:.1}%"),
-            )
-        });
     }
 }
 
@@ -915,11 +931,10 @@ pub fn volume_card(
                     }
                 });
             });
-            segment_bar(
+            progress_bar(
                 ui,
                 usage,
-                skin.level_color(usage.unwrap_or(0.0), skin.highlight.main),
-                16.0,
+                skin.load_meter(usage.unwrap_or(0.0), skin.highlight.main),
             );
             ui.label(
                 RichText::new((t.volume_space)(

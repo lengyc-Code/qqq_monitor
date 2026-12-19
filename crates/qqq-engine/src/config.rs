@@ -3,13 +3,14 @@ use directories::ProjectDirs;
 use qqq_domain::{Hotkey, RemoteAuth, RemoteEndpoint, Shortcut};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
 
 /// Screen edge the window docks to as a compact status bar.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum DockEdge {
     Top,
@@ -286,8 +287,12 @@ pub struct AppConfig {
     pub autostart_to_tray: bool,
     /// Edge of the compact status bar; `None` shows the full window.
     pub dock: Option<DockEdge>,
-    /// Outer position of the compact status bar, in points.
-    pub dock_position: Option<[f32; 2]>,
+    /// Last upper-left corner of the mini bar on each edge, in points.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dock_positions: BTreeMap<DockEdge, [f32; 2]>,
+    /// Transparency percentages for the mini bar. Unset values follow the current theme.
+    pub dock_background_transparency: Option<u8>,
+    pub dock_border_transparency: Option<u8>,
     /// Count the frames of the application in the foreground.
     pub frame_monitoring: bool,
     /// Shortcut that starts a screenshot from any application, written like `Ctrl+Alt+A`.
@@ -336,7 +341,9 @@ impl Default for AppConfig {
             minimize_to_tray: true,
             autostart_to_tray: true,
             dock: None,
-            dock_position: None,
+            dock_positions: BTreeMap::new(),
+            dock_background_transparency: None,
+            dock_border_transparency: None,
             frame_monitoring: false,
             screenshot_hotkey: Hotkey::SCREENSHOT.to_string(),
             screenshot_hotkey_enabled: true,
@@ -370,6 +377,11 @@ impl AppConfig {
         if ![60, 300, 900].contains(&self.history_secs) {
             return Err(Notice::InvalidHistory);
         }
+        if self.dock_background_transparency.is_some_and(|v| v > 100)
+            || self.dock_border_transparency.is_some_and(|v| v > 100)
+        {
+            return Err(Notice::InvalidValue);
+        }
         if !self
             .window_size
             .iter()
@@ -385,9 +397,10 @@ impl AppConfig {
         {
             return Err(Notice::InvalidWindowSize);
         }
-        if [self.window_position, self.dock_position, self.note_position]
+        if [self.window_position, self.note_position]
             .iter()
             .flatten()
+            .chain(self.dock_positions.values())
             .any(|p| !p.iter().all(|v| v.is_finite()))
         {
             return Err(Notice::InvalidWindowPosition);
@@ -538,7 +551,22 @@ impl ConfigStore {
                     field!(minimize_to_tray, bool);
                     field!(autostart_to_tray, bool);
                     field!(dock, Option<DockEdge>);
-                    field!(dock_position, Option<[f32; 2]>);
+                    field!(dock_positions, BTreeMap<DockEdge, [f32; 2]>);
+                    // A single saved position belongs to the edge active at shutdown.
+                    if let Some(edge) = config.dock
+                        && let Some(position) = table.get("dock_position")
+                        && !config.dock_positions.contains_key(&edge)
+                    {
+                        match position.clone().try_into::<[f32; 2]>() {
+                            Ok(at) if at.into_iter().all(f32::is_finite) => {
+                                config.dock_positions.insert(edge, at);
+                            }
+                            Ok(_) => warning = Some(Notice::InvalidWindowPosition),
+                            Err(_) => warning = Some(Notice::InvalidType),
+                        }
+                    }
+                    field!(dock_background_transparency, Option<u8>);
+                    field!(dock_border_transparency, Option<u8>);
                     field!(frame_monitoring, bool);
                     field!(screenshot_hotkey, String);
                     field!(screenshot_hotkey_enabled, bool);

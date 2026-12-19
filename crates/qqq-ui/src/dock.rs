@@ -17,7 +17,7 @@ use crate::{
 };
 use eframe::egui::{self, Pos2, Rect, Vec2, ViewportCommand, pos2, vec2};
 use qqq_engine::{AppConfig, DockEdge};
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 /// Smallest inner size of the full window, in points.
 pub const MIN_SIZE: Vec2 = vec2(960.0, 640.0);
@@ -131,6 +131,8 @@ struct Normal {
 
 pub struct Dock {
     edge: Option<DockEdge>,
+    /// Retained while the full window is open, independently of its geometry.
+    positions: BTreeMap<DockEdge, [f32; 2]>,
     normal: Normal,
     /// Last observed outer rect and when it last changed.
     last: Option<Rect>,
@@ -141,6 +143,8 @@ pub struct Dock {
     commanded: bool,
     /// The bar shows the frame rate gauge.
     frames: bool,
+    /// The backing bitmap can change with the physical size or mouse passthrough style.
+    bar_surface: Option<(Vec2, bool)>,
     /// The mouse passes through the bar to a full-screen application.
     passthrough: bool,
 }
@@ -172,6 +176,7 @@ impl Dock {
     pub fn new(config: &AppConfig) -> Self {
         Self {
             edge: config.dock,
+            positions: config.dock_positions.clone(),
             normal: Normal {
                 position: config.window_position.map(Pos2::from),
                 size: config.window_size.into(),
@@ -183,6 +188,7 @@ impl Dock {
             moved_from: None,
             commanded: false,
             frames: config.frame_monitoring,
+            bar_surface: None,
             passthrough: false,
         }
     }
@@ -203,10 +209,35 @@ impl Dock {
     }
 
     /// Tracks the window and docks, re-aligns or restores it once a move ends.
-    pub fn update(&mut self, ctx: &egui::Context, desktop: &Desktop, edge_docking: bool) {
+    pub fn update(
+        &mut self,
+        ctx: &egui::Context,
+        frame: &eframe::Frame,
+        desktop: &Desktop,
+        edge_docking: bool,
+    ) {
         let Some(window) = window(ctx) else {
             return;
         };
+        // egui-winit enables the undecorated shadow on each dock. On Windows it
+        // shifts the client area down one physical pixel, exposing a system border.
+        #[cfg(windows)]
+        if self.edge.is_some()
+            && self.bar_surface.is_none()
+            && let Some(native) = frame.winit_window()
+        {
+            use winit::platform::windows::WindowExtWindows;
+            native.set_undecorated_shadow(false);
+        }
+        let surface = self.edge.map(|_| {
+            (
+                (window.inner.size() * ctx.pixels_per_point()).round(),
+                self.passthrough,
+            )
+        });
+        if surface != self.bar_surface && (desktop.shell.dock_frame)(surface.is_some()) {
+            self.bar_surface = surface;
+        }
         self.follow_fullscreen(ctx, desktop, window.outer);
         let Some(last) = self.last else {
             self.last = Some(window.outer);
@@ -238,7 +269,8 @@ impl Dock {
             match self.edge {
                 Some(_) => {
                     match screen.reached(window.outer, BAR_REACH) {
-                        Some(edge) => self.dock(ctx, desktop, edge, window.outer),
+                        // Moving the bar itself always takes priority over a saved position.
+                        Some(edge) => self.place(ctx, &screen, edge, window.outer.center()),
                         None => self.restore(ctx, desktop, Some(window.outer.min)),
                     }
                     return;
@@ -251,7 +283,8 @@ impl Dock {
                         window.inner.max,
                     );
                     if let Some(edge) = screen.reached(frame, WINDOW_REACH) {
-                        self.dock(ctx, desktop, edge, window.outer);
+                        let target = self.target(edge, window.outer);
+                        self.place(ctx, &screen, edge, target.center());
                         return;
                     }
                 }
@@ -279,6 +312,14 @@ impl Dock {
             maximized,
         } = self.normal;
         let current = window(ctx).map(|w| w.outer.min);
+        // An immediate expand can precede the move settling. Dragging the bar
+        // away from the edge, however, leaves its last docked position intact.
+        if at.is_none()
+            && !self.commanded
+            && let (Some(edge), Some(current)) = (self.edge, current)
+        {
+            self.positions.insert(edge, current.into());
+        }
         let position = at.or(position).or(current).map(|at| {
             desktop
                 .display
@@ -309,13 +350,16 @@ impl Dock {
     /// Saves the full-window geometry and the bar placement for the next start.
     pub fn store(&self, ctx: &egui::Context, config: &mut AppConfig) {
         config.dock = self.edge;
+        config.dock_positions.clone_from(&self.positions);
         let window = window(ctx);
-        let (size, position) = match &window {
-            Some(window) if self.edge.is_some() => {
-                config.dock_position = Some(window.outer.min.into());
+        let (size, position) = match (self.edge, &window) {
+            (Some(edge), Some(window)) if !self.commanded => {
+                config.dock_positions.insert(edge, window.outer.min.into());
                 (self.normal.size, self.normal.position)
             }
-            Some(window) if !window.maximized => (window.inner.size(), Some(window.outer.min)),
+            (None, Some(window)) if !window.maximized => {
+                (window.inner.size(), Some(window.outer.min))
+            }
             _ => (self.normal.size, self.normal.position),
         };
         config.window_size = [size.x.max(MIN_SIZE.x), size.y.max(MIN_SIZE.y)];
@@ -346,12 +390,24 @@ impl Dock {
         };
     }
 
-    /// Turns the window into the bar on `edge`, centred along it on `around`.
+    /// Keep the saved corner fixed when the FPS gauge changes the bar's length.
+    /// A first visit to an edge uses the full window's center.
+    fn target(&self, edge: DockEdge, around: Rect) -> Rect {
+        self.positions.get(&edge).map_or(around, |&at| {
+            Rect::from_min_size(at.into(), bar_size(edge, self.frames))
+        })
+    }
+
     fn dock(&mut self, ctx: &egui::Context, desktop: &Desktop, edge: DockEdge, around: Rect) {
-        let Some(screen) = desktop.display.screen(ctx.pixels_per_point(), around) else {
-            return;
-        };
+        let target = self.target(edge, around);
+        if let Some(screen) = desktop.display.screen(ctx.pixels_per_point(), target) {
+            self.place(ctx, &screen, edge, target.center());
+        }
+    }
+
+    fn place(&mut self, ctx: &egui::Context, screen: &Screen, edge: DockEdge, center: Pos2) {
         let size = bar_size(edge, self.frames);
+        let position = screen.place(edge, size, center);
         let mut commands = Vec::new();
         if self.edge.is_none() {
             self.normal.maximized = window(ctx).is_some_and(|w| w.maximized);
@@ -367,10 +423,11 @@ impl Dock {
         }
         commands.extend([
             ViewportCommand::InnerSize(size),
-            ViewportCommand::OuterPosition(screen.place(edge, size, around.center())),
+            ViewportCommand::OuterPosition(position),
         ]);
         self.apply(ctx, commands);
         self.edge = Some(edge);
+        self.positions.insert(edge, position.into());
     }
 
     fn apply(&mut self, ctx: &egui::Context, commands: Vec<ViewportCommand>) {
@@ -394,7 +451,10 @@ fn same_size(a: Rect, b: Rect) -> bool {
 
 /// Initial window: the full window, or the bar when the last session ended docked.
 pub fn viewport(config: &AppConfig) -> egui::ViewportBuilder {
-    let builder = egui::ViewportBuilder::default().with_title(i18n::t().window_title);
+    // Both modes share one surface, whose alpha support is chosen at creation.
+    let builder = egui::ViewportBuilder::default()
+        .with_title(i18n::t().window_title)
+        .with_transparent(true);
     let (builder, position) = match config.dock {
         None => (
             builder
@@ -408,7 +468,7 @@ pub fn viewport(config: &AppConfig) -> egui::ViewportBuilder {
                 .with_decorations(false)
                 .with_resizable(false)
                 .with_always_on_top(),
-            config.dock_position,
+            config.dock_positions.get(&edge).copied(),
         ),
     };
     match position {
@@ -466,5 +526,39 @@ mod tests {
             screen.clamp(pos2(1500.0, 900.0), vec2(1280.0, 800.0)),
             pos2(640.0, 232.0)
         );
+    }
+
+    #[test]
+    fn expanded_window_keeps_independent_bar_positions_across_size_changes() {
+        let mut config = AppConfig {
+            window_position: Some([300.0, 40.0]),
+            dock_positions: [
+                (DockEdge::Top, [1310.0, 0.0]),
+                (DockEdge::Left, [0.0, 90.5]),
+                (DockEdge::Right, [1868.0, 720.0]),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        let dock = Dock::new(&config);
+        let mut saved = AppConfig::default();
+        dock.store(&egui::Context::default(), &mut saved);
+        assert_eq!(saved.dock, None);
+        assert_eq!(saved.dock_positions, config.dock_positions);
+        assert_eq!(viewport(&saved).position, Some(pos2(300.0, 40.0)));
+
+        // Adding FPS makes the bar longer. Keep its start fixed wherever it still fits.
+        saved.frame_monitoring = true;
+        let dock = Dock::new(&saved);
+        let full = Rect::from_min_size(pos2(500.0, 180.0), MIN_SIZE);
+        let placed = |edge| {
+            let target = dock.target(edge, full);
+            screen().place(edge, target.size(), target.center())
+        };
+        assert_eq!(placed(DockEdge::Left), pos2(0.0, 90.5));
+        assert_eq!(placed(DockEdge::Right), pos2(1868.0, 716.0));
+        assert_eq!(placed(DockEdge::Top), pos2(1280.0, 0.0));
+        config.dock = Some(DockEdge::Right);
+        assert_eq!(viewport(&config).position, Some(pos2(1868.0, 720.0)));
     }
 }

@@ -27,9 +27,11 @@ impl DesktopApp {
                     t.frame_monitoring,
                     skin.accent,
                 );
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 let mut on = enabled;
-                if ui.checkbox(&mut on, t.frame_monitoring_option).changed() {
+                if ui
+                    .add(theme::switch(&mut on, t.frame_monitoring_option))
+                    .changed()
+                {
                     self.set_frame_monitoring(on);
                 }
             });
@@ -108,8 +110,8 @@ impl DesktopApp {
                 MetricCard {
                     title: t.fps,
                     icon: &pixel::ICON_FRAMES,
-                    tone: skin.primary,
-                    series: &[(&fps, skin.primary.main)],
+                    tone: skin.fps,
+                    series: &[(&fps, skin.fps.main)],
                     detail: (t.fps_detail)(&current(&mean)),
                     template: RATE_TEMPLATE,
                 }
@@ -132,7 +134,7 @@ impl DesktopApp {
                     t.fps_chart,
                     Unit::FramesPerSecond,
                     self.range,
-                    &[(&fps, t.fps, skin.primary.main)],
+                    &[(&fps, t.fps, skin.fps.main)],
                     160.0,
                 );
                 history_chart(

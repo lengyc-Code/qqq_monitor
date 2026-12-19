@@ -2,7 +2,7 @@
 //! publishing it, including decoded images, so a bad edit cannot mix two palettes.
 
 use super::{
-    BUST_SIZE, Texture, Theme, Tone,
+    BUST_SIZE, BarStyle, Signal, Texture, Theme, Tone,
     fonts::{FontConfig, Fonts},
     options::{self, DockStyle, Rgb, Speech, Title},
 };
@@ -41,6 +41,7 @@ struct Manifest {
     icons: BTreeMap<String, options::IconSource>,
     #[serde(default)]
     dock: DockStyle,
+    signal: Option<Signal>,
     style: Style,
     colors: BTreeMap<String, String>,
 }
@@ -52,7 +53,11 @@ struct Style {
     radius: u8,
     lift: f32,
     motif: String,
+    ripple_colors: Option<[Rgb; 3]>,
     card_padding: u8,
+    #[serde(default)]
+    progress: BarStyle,
+    heat_intensity: Option<f32>,
 }
 
 fn color(colors: &mut BTreeMap<String, String>, key: &str) -> Result<Color32, String> {
@@ -71,6 +76,18 @@ fn tone(colors: &mut BTreeMap<String, String>, key: &str) -> Result<Tone, String
     ))
 }
 
+fn optional_tone(
+    colors: &mut BTreeMap<String, String>,
+    key: &str,
+    fallback: Tone,
+) -> Result<Tone, String> {
+    if colors.contains_key(key) {
+        tone(colors, key)
+    } else {
+        Ok(fallback)
+    }
+}
+
 pub(super) fn png(bytes: &[u8], file: &str, max_side: u32) -> Result<DynamicImage, String> {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(max_side);
@@ -83,6 +100,11 @@ pub(super) fn png(bytes: &[u8], file: &str, max_side: u32) -> Result<DynamicImag
 
 fn portrait(image: &DynamicImage) -> Texture {
     let [width, height] = BUST_SIZE.map(|v| v as u32);
+    // Keep detail for high-DPI displays without enlarging native pixel art.
+    let scale = (image.width() / width)
+        .max(image.height() / height)
+        .clamp(1, 2);
+    let (width, height) = (width * scale, height * scale);
     let resized = image
         .resize(width, height, imageops::FilterType::Triangle)
         .into_rgba8();
@@ -154,6 +176,7 @@ impl Theme {
             speech,
             icons,
             dock,
+            signal,
             style,
             mut colors,
         } = toml::from_str(text.trim_start_matches('\u{feff}'))
@@ -179,6 +202,12 @@ impl Theme {
         if !(4..=24).contains(&style.card_padding) {
             return Err("style.card_padding: 4..24".into());
         }
+        let heat_intensity = style
+            .heat_intensity
+            .unwrap_or(if style.dark { 0.26 } else { 1.0 });
+        if !(0.0..=1.0).contains(&heat_intensity) {
+            return Err("style.heat_intensity: 0..1".into());
+        }
         let motif = match style.motif.as_str() {
             "sparkle" => &pixel::ICON_SPARKLE,
             "star" => &pixel::ICON_STAR,
@@ -189,6 +218,9 @@ impl Theme {
 
         speech.validate()?;
         dock.validate()?;
+        if let Some(signal) = &signal {
+            signal.validate()?;
+        }
         let fonts = Fonts::load(root, &title, fonts, page_fonts)?;
         let icons = options::icons(root, icons, motif)?;
         let sheet = png(sheet, "mascot.png", 4096)?;
@@ -208,6 +240,8 @@ impl Theme {
             artwork
         };
         let artwork = Texture::new(&artwork.into_rgba8());
+        let primary = tone(&mut colors, "primary")?;
+        let accent = tone(&mut colors, "accent")?;
         let theme = Self {
             id: id.to_owned(),
             name,
@@ -221,11 +255,19 @@ impl Theme {
             dock,
             sprites,
             artwork,
+            #[cfg(windows)]
+            window_icons: super::window::WindowIcons::load(root)?,
+            ripple_colors: style.ripple_colors.map(|colors| colors.map(|c| c.0)),
+            ripple_texture: Default::default(),
+            dock_ripples: Default::default(),
             backdrop_texture: Default::default(),
             band_texture: Default::default(),
             dark: style.dark,
             radius: style.radius,
             lift: style.lift,
+            progress: style.progress,
+            signal,
+            heat_intensity,
             card_padding: style.card_padding,
             motif,
             page: color(&mut colors, "page")?,
@@ -238,10 +280,14 @@ impl Theme {
             line: color(&mut colors, "line")?,
             shadow: color(&mut colors, "shadow")?,
             on_primary: color(&mut colors, "on_primary")?,
-            primary: tone(&mut colors, "primary")?,
-            accent: tone(&mut colors, "accent")?,
+            primary,
+            accent,
             highlight: tone(&mut colors, "highlight")?,
             secondary: tone(&mut colors, "secondary")?,
+            disk_write: optional_tone(&mut colors, "disk_write", accent)?,
+            network_send: optional_tone(&mut colors, "network_send", primary)?,
+            fps: optional_tone(&mut colors, "fps", primary)?,
+            total: optional_tone(&mut colors, "total", accent)?,
             warm: color(&mut colors, "warm")?,
             good: color(&mut colors, "good")?,
             warning: color(&mut colors, "warning")?,
@@ -598,11 +644,24 @@ side = "bar"
         refresh(&mut packs, &ctx);
         assert!(Arc::ptr_eq(&custom, packs.resolve("ocean")));
         assert!(packs.errors()[0].contains("标题.otf"));
+        let invalid_signal = r#"[signal]
+load = [40, 60, 75, 75, 90, 100]
+fps = [60, 50, 40, 30, 20, 0]
+colors = ['#0077AA', '#00BBCC', '#FFCC00', '#FF6600', '#CC0000']"#;
         for (entry, field) in [
+            (invalid_signal, "signal.load"),
             ("[icons]\ncpu = '../star.png'", "file name"),
             ("[icons]\ncpu = 'C:\\\\other.png'", "file name"),
             ("[speech.zh]\ncalm = '{cp}'", "speech.zh.calm"),
             ("[dock]\nsegments = 0", "dock.segments"),
+            (
+                "[dock]\nbackground_transparency = 101",
+                "dock.background_transparency",
+            ),
+            (
+                "[dock]\nborder_transparency = 101",
+                "dock.border_transparency",
+            ),
             (
                 "[page_fonts.overview]\nvalue_size = 255",
                 "page_fonts.overview.value_size",
@@ -651,13 +710,29 @@ side = "bar"
         assert!(packs.errors().is_empty());
         let original = Arc::clone(packs.resolve(id));
         assert_eq!(original.id, id);
+        assert_eq!(original.disk_write.main, original.accent.main);
+        assert!(original.progress == BarStyle::Segments);
         super::super::apply(&ctx, &original, false);
         let before = crate::mascot::preview(&ctx, &original).id();
+        let draw_background = |pack: &Theme| {
+            ctx.run_ui(egui::RawInput::default(), |ui| pack.backdrop(ui))
+                .textures_delta
+                .clear();
+            pack.ripple_texture.get().map(egui::TextureHandle::id)
+        };
+        assert_eq!(draw_background(&original), None);
 
         // A partially saved sheet must keep the active bundle intact.
         let edited = template
             .replace("#22B8CF", "#123456")
-            .replace("radius = 0", "radius = 14");
+            .replace(
+                "radius = 0",
+                "radius = 14\nprogress = 'solid'\nheat_intensity = 0.5\nripple_colors = ['#52CBEA', '#9092EE', '#DE8CDD']",
+            )
+            .replace(
+                "[colors]",
+                "[colors]\ndisk_write = '#008866'\ndisk_write_soft = '#CCFFEE'",
+            );
         fs::write(&file, &edited).unwrap();
         fs::write(&sprite, b"invalid").unwrap();
         refresh(&mut packs, &ctx);
@@ -670,15 +745,46 @@ side = "bar"
         let updated = packs.resolve(id);
         assert!(packs.errors().is_empty());
         assert_eq!(updated.primary.main, Color32::from_rgb(0x12, 0x34, 0x56));
+        assert_eq!(updated.network_send.main, updated.primary.main);
+        assert_eq!(updated.disk_write.main, Color32::from_rgb(0, 0x88, 0x66));
+        assert!(updated.progress == BarStyle::Solid);
+        assert_eq!(
+            updated.core_fill(100.0),
+            super::super::lerp(updated.accent.soft, updated.accent.main, 0.5)
+        );
         assert_eq!(updated.radius, 14);
         assert_eq!(updated.sprites[3].pixels[(46, 39)].to_array(), solid.0);
         assert_ne!(before, crate::mascot::preview(&ctx, updated).id());
         super::super::apply(&ctx, updated, true);
+        let ripple = draw_background(updated).unwrap();
+        assert_eq!(draw_background(updated), Some(ripple));
         let updated = Arc::clone(updated);
-        fs::write(&file, edited.replace("#123456", "bad")).unwrap();
-        refresh(&mut packs, &ctx);
-        assert!(Arc::ptr_eq(&updated, packs.resolve(id)));
-        assert!(packs.errors()[0].contains("colors.primary"));
+        #[cfg(windows)]
+        {
+            let icon = folder.join("window.ico");
+            fs::write(&icon, b"invalid").unwrap();
+            refresh(&mut packs, &ctx);
+            assert!(Arc::ptr_eq(&updated, packs.resolve(id)));
+            assert!(packs.errors()[0].contains("window.ico"));
+            fs::remove_file(icon).unwrap();
+        }
+        for (change, field) in [
+            (edited.replace("#123456", "bad"), "colors.primary"),
+            (edited.replace("#9092EE", "bad"), "ripple_colors"),
+            (
+                edited.replace("disk_write_soft = '#CCFFEE'", ""),
+                "colors.disk_write_soft",
+            ),
+            (
+                edited.replace("heat_intensity = 0.5", "heat_intensity = 1.5"),
+                "style.heat_intensity",
+            ),
+        ] {
+            fs::write(&file, change).unwrap();
+            refresh(&mut packs, &ctx);
+            assert!(Arc::ptr_eq(&updated, packs.resolve(id)));
+            assert!(packs.errors()[0].contains(field), "{:?}", packs.errors());
+        }
 
         fs::remove_file(sprite).unwrap();
         fs::remove_file(file).unwrap();

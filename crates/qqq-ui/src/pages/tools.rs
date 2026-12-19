@@ -309,7 +309,7 @@ impl DesktopApp {
                         t.hotkey_set
                     } else {
                         let option = hotkey_option(shortcut, keys);
-                        if ui.checkbox(&mut on, option).changed() {
+                        if ui.add(theme::switch(&mut on, option)).changed() {
                             self.apply_now(|config| {
                                 if let Some((_, enabled)) = config.shortcut_mut(shortcut) {
                                     *enabled = on;

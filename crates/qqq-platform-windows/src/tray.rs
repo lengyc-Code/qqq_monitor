@@ -9,7 +9,7 @@
 //! from any thread. What the GUI is asked for or told arrives in one queue of
 //! [`DesktopEvent`]s, which [`take_events`] empties.
 
-use crate::{clipboard, instance, native::APP_ICON};
+use crate::{clipboard, instance};
 use qqq_domain::{DesktopEvent, Hotkey, HotkeyKey, Reason, Shortcut};
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -23,9 +23,16 @@ use windows::{
     Win32::{
         Foundation::{
             ERROR_HOTKEY_ALREADY_REGISTERED, ERROR_INVALID_WINDOW_HANDLE, HWND, LPARAM, LRESULT,
-            WPARAM,
+            RECT, WPARAM,
         },
-        Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
+        Graphics::{
+            Dwm::{
+                DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
+                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
+                DwmSetWindowAttribute,
+            },
+            Gdi::{BLACK_BRUSH, FillRect, GetDC, GetStockObject, HBRUSH, ReleaseDC},
+        },
         System::{
             Com::{
                 CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -33,7 +40,6 @@ use windows::{
             LibraryLoader::GetModuleHandleW,
         },
         UI::{
-            HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi},
             Input::KeyboardAndMouse::{
                 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
             },
@@ -45,13 +51,12 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW,
-                DefWindowProcW, DestroyMenu, HICON, IMAGE_ICON, IsWindowVisible, KillTimer,
-                LR_DEFAULTCOLOR, LoadImageW, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PostMessageW,
-                RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow,
-                SetMenuDefaultItem, SetTimer, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
-                TPM_RIGHTBUTTON, TrackPopupMenu, WM_APP, WM_CLIPBOARDUPDATE, WM_CLOSE,
-                WM_CONTEXTMENU, WM_HOTKEY, WM_NULL, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
-                WS_POPUP,
+                DefWindowProcW, DestroyMenu, GetClientRect, HICON, ICON_SMALL, IsWindowVisible,
+                KillTimer, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PostMessageW, RegisterClassW,
+                RegisterWindowMessageW, SendMessageW, SetForegroundWindow, SetMenuDefaultItem,
+                SetTimer, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+                TrackPopupMenu, WM_APP, WM_CLIPBOARDUPDATE, WM_CLOSE, WM_CONTEXTMENU, WM_GETICON,
+                WM_HOTKEY, WM_NULL, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
             },
         },
     },
@@ -98,7 +103,6 @@ struct Tray {
     window: HWND,
     /// Application window.
     main: HWND,
-    icon: HICON,
     taskbar_created: u32,
     /// Present while the icon is shown.
     labels: RefCell<Option<Labels>>,
@@ -183,7 +187,6 @@ pub fn attach(main: isize, wake: impl Fn() + 'static) -> bool {
         let _ = tray.set(Tray {
             window,
             main: HWND(main as *mut _),
-            icon: small_icon(module.into()),
             taskbar_created,
             labels: RefCell::new(None),
             no_button: Cell::new(false),
@@ -244,25 +247,6 @@ pub fn take_events() -> Vec<DesktopEvent> {
 pub(crate) fn window_handle() -> Option<HWND> {
     let window = WINDOW.load(Ordering::Acquire);
     (window != 0).then_some(HWND(window as *mut _))
-}
-
-/// The embedded application icon at the size the notification area uses at system DPI.
-fn small_icon(module: windows::Win32::Foundation::HINSTANCE) -> HICON {
-    // SAFETY: plain value arguments.
-    let size = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) };
-    // SAFETY: the integer resource ID is passed as MAKEINTRESOURCE. The icon is shown for
-    // the rest of the process, so the handle is reclaimed at exit.
-    unsafe {
-        LoadImageW(
-            Some(module),
-            PCWSTR(APP_ICON as usize as *const u16),
-            IMAGE_ICON,
-            size,
-            size,
-            LR_DEFAULTCOLOR,
-        )
-    }
-    .map_or(HICON::default(), |icon| HICON(icon.0))
 }
 
 /// The hidden window of the calling thread's tray.
@@ -347,6 +331,55 @@ pub fn set_taskbar_button(shown: bool) -> bool {
     .unwrap_or(true)
 }
 
+/// Let the bar draw its own frame and clear the redirected bitmap underneath the
+/// DirectComposition visual. Windows can recreate this bitmap when the client size changes.
+pub fn set_dock_frame(docked: bool) -> bool {
+    with(|tray| {
+        let hwnd = tray.main;
+        // The first eframe pass runs before the window has a visible backing surface.
+        // SAFETY: this only queries the main window of the calling GUI thread.
+        if docked && !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return false;
+        }
+        let (color, corners) = if docked {
+            (DWMWA_COLOR_NONE, DWMWCP_DONOTROUND)
+        } else {
+            (DWMWA_COLOR_DEFAULT, DWMWCP_DEFAULT)
+        };
+        // SAFETY: the two attributes take 32-bit values kept alive for the calls.
+        // Older Windows versions can decline these cosmetic attributes.
+        unsafe {
+            for (attribute, value) in [
+                (DWMWA_BORDER_COLOR, color),
+                (DWMWA_WINDOW_CORNER_PREFERENCE, corners.0 as u32),
+            ] {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    attribute,
+                    (&raw const value).cast(),
+                    size_of::<u32>() as u32,
+                );
+            }
+        }
+        if docked {
+            let mut rect = RECT::default();
+            // SAFETY: use only the main window's client DC on its owning thread,
+            // and release it on that thread immediately after clearing it to zero alpha.
+            unsafe {
+                if GetClientRect(hwnd, &mut rect).is_ok() {
+                    let dc = GetDC(Some(hwnd));
+                    if !dc.is_invalid() {
+                        FillRect(dc, &rect, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+                        ReleaseDC(Some(hwnd), dc);
+                    }
+                }
+            }
+        }
+        true
+    })
+    .unwrap_or(true)
+}
+
 /// Cloaks or reveals the application window. The compositor draws nothing of a cloaked
 /// window, while its visibility and the rest of its state stay as they are.
 pub fn cloak(cloaked: bool) {
@@ -425,13 +458,23 @@ fn virtual_key(key: HotkeyKey) -> u32 {
 
 impl Tray {
     fn data(&self) -> NOTIFYICONDATAW {
+        // SAFETY: the GUI thread borrows the current window icon only for the
+        // synchronous shell call. The window owns it through theme changes.
+        let icon = unsafe {
+            SendMessageW(
+                self.main,
+                WM_GETICON,
+                Some(WPARAM(ICON_SMALL as usize)),
+                None,
+            )
+        };
         let mut data = NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: self.window,
             uID: ICON_ID,
             uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP,
             uCallbackMessage: NOTIFY,
-            hIcon: self.icon,
+            hIcon: HICON(icon.0 as *mut _),
             ..Default::default()
         };
         if let Some(labels) = &*self.labels.borrow() {

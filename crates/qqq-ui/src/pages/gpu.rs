@@ -161,7 +161,7 @@ impl DesktopApp {
                         &format_value(total, Unit::Bytes),
                         &format_value(percent, Unit::Percent),
                     ),
-                    percent.map(|p| (p, skin.level_color(p, tone.main))),
+                    percent.map(|p| (p, skin.load_meter(p, tone.main))),
                 );
             }
         });
