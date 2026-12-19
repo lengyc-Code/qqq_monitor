@@ -2,7 +2,10 @@
 //! desktop reports back. The starting program fills in the functions; points are in
 //! physical pixels of the virtual screen. The functions act on the GUI thread.
 
-use qqq_domain::{Clip, CommandSound, DesktopEvent, Hotkey, Reason, ShellSession, Shortcut};
+use qqq_domain::{
+    CaptureColors, CaptureFont, Clip, CommandSound, DesktopEvent, Hotkey, Reason, ShellSession,
+    Shortcut,
+};
 
 /// Rectangle edges as `[left, top, right, bottom]`.
 pub type Edges = [f32; 4];
@@ -71,7 +74,7 @@ pub struct Input {
     pub set_hotkey: fn(Shortcut, Option<Hotkey>) -> Result<(), Reason>,
     /// Freezes the screen for the user to select a region, showing this hint; the outcome
     /// arrives as an event.
-    pub start_capture: fn(&str) -> Result<(), Reason>,
+    pub start_capture: fn(&str, CaptureColors, CaptureFont<'_>) -> Result<(), Reason>,
     /// Starts or stops following the clipboard, whose changes arrive as events; starting
     /// counts the current content as a change. Content the application puts there itself
     /// arrives as no event.

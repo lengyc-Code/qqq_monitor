@@ -7,20 +7,21 @@
 //! window works in physical pixels of the virtual screen.
 
 use crate::tray;
-use qqq_domain::{CaptureEnd, DesktopEvent, Picture, Reason};
+use qqq_domain::{CaptureColors, CaptureEnd, CaptureFont, DesktopEvent, Picture, Reason};
 use std::{cell::RefCell, mem::size_of};
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            AC_SRC_OVER, AlphaBlend, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-            BeginPaint, BitBlt, CAPTUREBLT, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+            AC_SRC_OVER, AddFontMemResourceEx, AlphaBlend, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
+            BLENDFUNCTION, BeginPaint, BitBlt, CAPTUREBLT, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
             CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
             DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE,
             DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FW_NORMAL, FillRect, GdiFlush,
             GetDC, GetMonitorInfoW, HBITMAP, HDC, HFONT, HGDIOBJ, InvalidateRect,
             MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, OUT_DEFAULT_PRECIS,
-            PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+            PAINTSTRUCT, ReleaseDC, RemoveFontMemResourceEx, SRCCOPY, SelectObject, SetBkMode,
+            SetTextColor, TRANSPARENT,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -42,17 +43,12 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-/// Border of the selection, the application's teal.
-const ACCENT: COLORREF = rgb(34, 184, 207);
-/// Background and text of the size label and the hint.
-const NIGHT: COLORREF = rgb(27, 30, 43);
-const TEXT: COLORREF = rgb(232, 246, 248);
 /// Opacity of the shade over the unselected screen, of 255.
 const SHADE: u8 = 110;
 /// A drag shorter than this in both directions, in pixels, counts as a click.
 const CLICK: i32 = 4;
 
-const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
+fn rgb([r, g, b]: [u8; 3]) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
 }
 
@@ -67,7 +63,7 @@ fn failed(api: &'static str, code: u32) -> Reason {
 /// Copies the screen and shows it for the user to select a region, with `hint` near the top
 /// of the monitor under the pointer. Does nothing while a selection is under way. The
 /// outcome arrives as a [`DesktopEvent::Capture`].
-pub fn start(hint: &str) -> Result<(), Reason> {
+pub fn start(hint: &str, colors: CaptureColors, typography: CaptureFont<'_>) -> Result<(), Reason> {
     if OVERLAY.with(|overlay| overlay.borrow().is_some()) {
         return Ok(());
     }
@@ -75,7 +71,7 @@ pub fn start(hint: &str) -> Result<(), Reason> {
     // SAFETY: plain value argument; the previous context is restored below.
     let previous =
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    let result = open(hint);
+    let result = open(hint, colors, typography);
     if !previous.0.is_null() {
         // SAFETY: restores the context returned above.
         unsafe { SetThreadDpiAwarenessContext(previous) };
@@ -160,7 +156,7 @@ struct Overlay {
     back: Surface,
     /// One black pixel, stretched over the unselected screen.
     shade: Surface,
-    font: HFONT,
+    font: OverlayFont,
     /// Window pixels per 96 DPI pixel.
     scale: f32,
     /// Top-left corner of the virtual screen in screen coordinates.
@@ -170,17 +166,73 @@ struct Overlay {
     pointer: POINT,
     /// The hint and its box, shown until a drag starts.
     hint: Vec<u16>,
+    colors: CaptureColors,
     hint_box: Option<RECT>,
 }
 
-impl Drop for Overlay {
-    fn drop(&mut self) {
-        // SAFETY: the font belongs to the overlay and is selected into no DC by now.
-        let _ = unsafe { DeleteObject(self.font.into()) };
+/// Private to this process. Release the GDI font before removing its memory resource.
+struct OverlayFont {
+    handle: HFONT,
+    resource: Option<HANDLE>,
+}
+
+impl OverlayFont {
+    fn new(typography: CaptureFont<'_>, scale: f32) -> Self {
+        let mut resource = None;
+        let mut family = Vec::new();
+        if let Some((name, bytes)) = typography.face
+            && let Ok(len) = u32::try_from(bytes.len())
+        {
+            let mut count = 0;
+            // SAFETY: bytes is valid for len bytes, GDI copies the data during this call,
+            // and count is writable. The returned resource belongs to this overlay.
+            let font =
+                unsafe { AddFontMemResourceEx(bytes.as_ptr().cast(), len, None, &raw mut count) };
+            if !font.is_invalid() {
+                resource = Some(font);
+                family.extend(name.encode_utf16().chain([0]));
+            }
+        }
+        // SAFETY: the face name is a terminated UTF-16 string valid for this call.
+        let handle = unsafe {
+            CreateFontW(
+                -(typography.size * scale).round() as i32,
+                0,
+                0,
+                0,
+                FW_NORMAL.0 as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                if family.is_empty() {
+                    w!("Microsoft YaHei UI")
+                } else {
+                    PCWSTR(family.as_ptr())
+                },
+            )
+        };
+        Self { handle, resource }
     }
 }
 
-fn open(hint: &str) -> Result<(), Reason> {
+impl Drop for OverlayFont {
+    fn drop(&mut self) {
+        // SAFETY: the font belongs to the overlay and has been deselected from every DC.
+        unsafe {
+            let _ = DeleteObject(self.handle.into());
+            if let Some(resource) = self.resource {
+                let _ = RemoveFontMemResourceEx(resource);
+            }
+        }
+    }
+}
+
+fn open(hint: &str, colors: CaptureColors, typography: CaptureFont<'_>) -> Result<(), Reason> {
     // SAFETY: plain value arguments.
     let (x, y, width, height) = unsafe {
         (
@@ -245,25 +297,7 @@ fn open(hint: &str) -> Result<(), Reason> {
     };
     // SAFETY: only reads the window's DPI.
     let scale = unsafe { GetDpiForWindow(window) }.max(96) as f32 / 96.0;
-    // SAFETY: plain value arguments and a static face name; the overlay deletes the font.
-    let font = unsafe {
-        CreateFontW(
-            -(14.0 * scale).round() as i32,
-            0,
-            0,
-            0,
-            FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            0,
-            w!("Microsoft YaHei UI"),
-        )
-    };
+    let font = OverlayFont::new(typography, scale);
     let mut pointer = POINT::default();
     // SAFETY: writes the pointer position to a local.
     let _ = unsafe { GetCursorPos(&mut pointer) };
@@ -281,6 +315,7 @@ fn open(hint: &str) -> Result<(), Reason> {
             y: pointer.y - y,
         },
         hint: hint.encode_utf16().collect(),
+        colors,
         hint_box: None,
     };
     overlay.hint_box = overlay.place_hint();
@@ -377,7 +412,7 @@ impl Overlay {
         // meanwhile.
         unsafe {
             let dc = GetDC(Some(self.window));
-            let previous = SelectObject(dc, self.font.into());
+            let previous = SelectObject(dc, self.font.handle.into());
             DrawTextW(
                 dc,
                 &mut text,
@@ -476,22 +511,22 @@ impl Overlay {
                     blend,
                 );
             }
-            let font = SelectObject(back, self.font.into());
+            let font = SelectObject(back, self.font.handle.into());
             SetBkMode(back, TRANSPARENT);
-            SetTextColor(back, TEXT);
+            SetTextColor(back, rgb(self.colors.text));
             match selection {
                 Some(selection) => {
                     let line = self.px(2.0).max(1);
                     for edge in frame(selection, line) {
-                        fill(back, edge, ACCENT);
+                        fill(back, edge, rgb(self.colors.border));
                     }
                     self.size_label(back, selection, line);
                 }
                 None => {
                     if let Some(hint) = self.hint_box {
-                        fill(back, hint, NIGHT);
+                        fill(back, hint, rgb(self.colors.background));
                         for edge in frame(inset(hint, 1), 1) {
-                            fill(back, edge, ACCENT);
+                            fill(back, edge, rgb(self.colors.border));
                         }
                         let mut text = self.hint.clone();
                         let mut rect = hint;
@@ -537,7 +572,7 @@ impl Overlay {
             right: left + width,
             bottom: top + height,
         };
-        fill(dc, rect, NIGHT);
+        fill(dc, rect, rgb(self.colors.background));
         // SAFETY: the DC is the paint buffer with the overlay's font selected.
         unsafe { DrawTextW(dc, &mut text, &mut rect, centered()) };
     }
@@ -781,6 +816,39 @@ mod tests {
             right,
             bottom,
         }
+    }
+
+    #[test]
+    fn overlay_uses_the_pack_face_from_memory() {
+        use windows::Win32::Graphics::Gdi::GetTextFaceW;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../qqq-ui/assets/fonts/NotoSansCJKsc-Regular.otf");
+        let bytes = std::fs::read(path).unwrap();
+        let family = "Noto Sans CJK SC";
+        let font = OverlayFont::new(
+            CaptureFont {
+                size: 15.0,
+                face: Some((family.to_owned(), &bytes)),
+            },
+            1.5,
+        );
+        assert!(font.resource.is_some() && !font.handle.is_invalid());
+        drop(bytes);
+        let surface = Surface::new(1, 1).unwrap();
+        let mut name = [0; 64];
+        // SAFETY: the font and offscreen DC are live. Restore the previous selection
+        // before the font is dropped.
+        let len = unsafe {
+            let previous = SelectObject(surface.dc, font.handle.into());
+            let len = GetTextFaceW(surface.dc, Some(&mut name));
+            SelectObject(surface.dc, previous);
+            len
+        };
+        assert!(len > 0);
+        assert_eq!(
+            String::from_utf16_lossy(&name[..len as usize]).trim_end_matches('\0'),
+            family
+        );
     }
 
     #[test]

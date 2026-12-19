@@ -6,6 +6,7 @@ use qqq_engine::MonitorView;
 
 impl DesktopApp {
     pub(in crate::app) fn memory(&self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let usage = view.value("memory", "usage");
         let total = view.value("memory", "total");
@@ -17,21 +18,21 @@ impl DesktopApp {
         ui.columns(3, |uis| {
             stat_card(
                 &mut uis[0],
-                (&pixel::ICON_MEMORY, t.memory_in_use, theme::MEMORY),
+                (&pixel::ICON_MEMORY, t.memory_in_use, skin.accent),
                 &format_value(view.value("memory", "used"), Unit::Bytes),
                 &(t.share_of_total)(&format_value(usage, Unit::Percent)),
-                usage.map(|u| (u, theme::level_color(u, theme::PINK))),
+                usage.map(|u| (u, skin.level_color(u, skin.accent.main))),
             );
             stat_card(
                 &mut uis[1],
-                (&pixel::ICON_HEART, t.available, theme::NETWORK),
+                (&pixel::ICON_HEART, t.available, skin.secondary),
                 &format_value(available, Unit::Bytes),
                 &(t.allocatable)(&format_value(available_percent, Unit::Percent)),
-                available_percent.map(|p| (p, theme::BLUE)),
+                available_percent.map(|p| (p, skin.secondary.main)),
             );
             stat_card(
                 &mut uis[2],
-                (&pixel::ICON_STAR, t.memory_total, theme::ACCENT),
+                (&pixel::ICON_STAR, t.memory_total, skin.accent),
                 &format_value(total, Unit::Bytes),
                 t.memory_total_detail,
                 None,
@@ -45,9 +46,13 @@ impl DesktopApp {
             t.memory_chart,
             Unit::Percent,
             self.range,
-            &[(&key, t.memory_usage, theme::PINK)],
+            &[(&key, t.memory_usage, skin.accent.main)],
             280.0,
         );
-        ui.label(RichText::new(t.memory_note).size(12.0).color(theme::MUTED));
+        ui.label(
+            RichText::new(t.memory_note)
+                .font(theme::typefaces(ui).detail.clone())
+                .color(skin.muted),
+        );
     }
 }

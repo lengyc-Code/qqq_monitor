@@ -7,6 +7,7 @@ use qqq_engine::MonitorView;
 
 impl DesktopApp {
     pub(in crate::app) fn cpu(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let cpu = MetricKey::new("cpu", "usage");
         let core = MetricKey::new(&self.core, "usage");
@@ -25,32 +26,32 @@ impl DesktopApp {
             let usage = view.value("cpu", "usage");
             stat_card(
                 &mut uis[0],
-                (&pixel::ICON_CPU, t.cpu_total, theme::CPU),
+                (&pixel::ICON_CPU, t.cpu_total, skin.primary),
                 &format_value(usage, Unit::Percent),
                 t.cpu_total_detail,
-                usage.map(|u| (u, theme::level_color(u, theme::TEAL))),
+                usage.map(|u| (u, skin.level_color(u, skin.primary.main))),
             );
             stat_card(
                 &mut uis[1],
-                (&pixel::ICON_STAR, t.cpu_busiest, theme::ACCENT),
+                (&pixel::ICON_STAR, t.cpu_busiest, skin.accent),
                 &format_value(busiest.map(|b| b.1), Unit::Percent),
                 &busiest
                     .map(|b| device_name(b.0))
                     .unwrap_or_else(|| t.waiting_samples.into()),
-                busiest.map(|b| (b.1, theme::level_color(b.1, theme::PINK))),
+                busiest.map(|b| (b.1, skin.level_color(b.1, skin.accent.main))),
             );
             stat_card(
                 &mut uis[2],
-                (&pixel::ICON_HEART, t.logical_cores, theme::MEMORY),
+                (&pixel::ICON_HEART, t.logical_cores, skin.accent),
                 &logical_cores(view),
                 &view.devices.get("cpu").map(device_name).unwrap_or_default(),
                 None,
             );
         });
 
-        let mut series = vec![(&cpu, t.cpu_overall, theme::TEAL)];
+        let mut series = vec![(&cpu, t.cpu_overall, skin.primary.main)];
         if !self.core.is_empty() {
-            series.push((&core, t.cpu_selected_core, theme::PINK));
+            series.push((&core, t.cpu_selected_core, skin.accent.main));
         }
         history_chart(
             ui,

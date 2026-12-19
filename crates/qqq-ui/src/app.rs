@@ -5,7 +5,7 @@ use crate::{
     clips, components, desktop::Desktop, dock, i18n, mascot, minibar, note, notes, pixel, shots,
     theme, tray,
 };
-use eframe::egui::{self, RichText, pos2, vec2};
+use eframe::egui::{self, RichText, vec2};
 use qqq_domain::{DesktopEvent, DeviceKind, MetricKey};
 use qqq_engine::{
     AlertState, AppConfig, CommandOutcome, CommandResult, DockEdge, Language, MonitorClient,
@@ -37,6 +37,38 @@ pub enum Page {
     Settings,
 }
 impl Page {
+    pub(crate) const ALL: [Self; 12] = [
+        Self::Overview,
+        Self::Cpu,
+        Self::Memory,
+        Self::Gpu,
+        Self::Frames,
+        Self::Disk,
+        Self::Network,
+        Self::Processes,
+        Self::Remote,
+        Self::Alerts,
+        Self::Tools,
+        Self::Settings,
+    ];
+
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Overview => "overview",
+            Self::Cpu => "cpu",
+            Self::Memory => "memory",
+            Self::Gpu => "gpu",
+            Self::Frames => "frames",
+            Self::Disk => "disk",
+            Self::Network => "network",
+            Self::Processes => "processes",
+            Self::Remote => "remote",
+            Self::Alerts => "alerts",
+            Self::Tools => "tools",
+            Self::Settings => "settings",
+        }
+    }
+
     fn text(self) -> &'static i18n::PageText {
         let t = i18n::t();
         match self {
@@ -137,6 +169,7 @@ pub struct DesktopApp {
     draft: pages::settings::SettingsDraft,
     /// The settings in effect, which the GUI reads and saves.
     active_config: AppConfig,
+    themes: theme::ThemePacks,
     network: String,
     disk: String,
     core: String,
@@ -197,6 +230,7 @@ impl DesktopApp {
         cc: &eframe::CreationContext<'_>,
         client: MonitorClient,
         config: AppConfig,
+        themes: theme::ThemePacks,
         page: Option<Page>,
         capture: Option<CaptureOptions>,
         desktop: Desktop,
@@ -205,8 +239,9 @@ impl DesktopApp {
     ) -> Self {
         let language = config.language.unwrap_or(system_language);
         i18n::set(language);
-        theme::install_fonts(&cc.egui_ctx, (desktop.system.ui_font)(language.tag()));
-        theme::apply(&cc.egui_ctx, config.animations);
+        let skin = themes.resolve(&config.theme);
+        theme::install_fonts(&cc.egui_ctx, skin, (desktop.system.ui_font)(language.tag()));
+        theme::apply(&cc.egui_ctx, skin, config.animations);
         let context = cc.egui_ctx.clone();
         let asleep = Arc::new(AtomicBool::new(false));
         let wake = Arc::clone(&asleep);
@@ -274,6 +309,7 @@ impl DesktopApp {
             range: config.history_secs,
             draft: pages::settings::SettingsDraft::of(&config),
             active_config: config,
+            themes,
             client,
             view,
             page,
@@ -303,7 +339,7 @@ impl DesktopApp {
             return;
         }
         match self.client.try_command(MonitorCommand::SaveConfig {
-            config: config.clone(),
+            config: Box::new(config.clone()),
             explicit,
         }) {
             Ok(id) => {
@@ -326,7 +362,7 @@ impl DesktopApp {
         let accepted = pages::settings::SettingsDraft::of(&self.active_config);
         if self.draft != accepted {
             if self.draft.animations != accepted.animations {
-                theme::apply(ctx, accepted.animations);
+                theme::animations(ctx, accepted.animations);
             }
             self.draft = accepted;
         }
@@ -444,13 +480,14 @@ impl DesktopApp {
         }
     }
     fn sidebar(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let panel = egui::Panel::left("navigation")
             .exact_size(172.0)
             .resizable(false)
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::NIGHT)
+                    .fill(skin.rail)
                     .inner_margin(egui::Margin {
                         left: 14,
                         right: 16,
@@ -460,52 +497,18 @@ impl DesktopApp {
             )
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    pixel::label(
-                        ui,
-                        "QQQ",
-                        4.0,
-                        theme::TEAL,
-                        pixel::Effect::Drop(theme::PINK),
-                    );
-                    pixel::icon(ui, &pixel::ICON_SPARKLE, 1.5, theme::GOLD, theme::GOLD_SOFT);
-                });
-                pixel::label(ui, "MONITOR", 2.0, theme::NIGHT_MUTED, pixel::Effect::Plain);
-                ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    pixel::icon(ui, &pixel::ICON_HEART, 1.0, theme::PINK_SOFT, theme::PINK);
-                    ui.label(
-                        RichText::new(i18n::t().tagline)
-                            .size(11.0)
-                            .color(theme::NIGHT_MUTED),
-                    );
-                });
-                let pages = [
-                    (Page::Overview, &pixel::ICON_STAR),
-                    (Page::Cpu, &pixel::ICON_CPU),
-                    (Page::Memory, &pixel::ICON_MEMORY),
-                    (Page::Gpu, &pixel::ICON_GPU),
-                    (Page::Frames, &pixel::ICON_FRAMES),
-                    (Page::Disk, &pixel::ICON_DISK),
-                    (Page::Network, &pixel::ICON_NETWORK),
-                    (Page::Processes, &pixel::ICON_PROCESS),
-                    (Page::Remote, &pixel::ICON_REMOTE),
-                    (Page::Alerts, &pixel::ICON_BELL),
-                    (Page::Tools, &pixel::ICON_TOOLS),
-                    (Page::Settings, &pixel::ICON_GEAR),
-                ];
+                skin.brand(ui);
+                let pages = Page::ALL;
                 // Buttons shrink from 40 towards 26 points on shorter windows, leaving room
                 // for the mascot card below them; one point absorbs pixel rounding.
                 let room = ui.available_height() - mascot::room(ui) - 1.0;
                 let pitch = (room / pages.len() as f32).clamp(32.0, 46.0);
                 let height = pitch - ui.spacing().item_spacing.y;
-                for (page, icon) in pages {
+                for page in pages {
                     if theme::nav_button(
                         ui,
                         page.text().nav,
-                        icon,
+                        &skin.icons[page.key()],
                         self.page == page,
                         vec2(ui.available_width(), height),
                     )
@@ -524,30 +527,31 @@ impl DesktopApp {
                 egui::Rect::from_x_y_ranges(rect.right() - border..=rect.right(), rect.y_range()),
             ),
             0.0,
-            theme::TEAL,
+            skin.primary.main,
         );
     }
     fn header(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    pixel::icon(ui, &pixel::ICON_SPARKLE, 1.0, theme::INK, theme::GOLD);
-                    pixel::label(
+                    pixel::icon(ui, skin.motif, 1.0, skin.ink, skin.highlight.main);
+                    theme::typefaces(ui).kicker.label(
                         ui,
                         self.page.kicker(),
-                        1.5,
-                        theme::PINK,
-                        pixel::Effect::Plain,
+                        "",
+                        skin.accent.main,
+                        None,
                     );
                 });
                 ui.heading(self.page.text().title);
                 ui.label(
                     RichText::new(self.page.text().hint)
-                        .color(theme::MUTED)
-                        .size(12.0),
+                        .color(skin.muted)
+                        .font(theme::typefaces(ui).detail.clone()),
                 );
             });
             if !matches!(
@@ -567,52 +571,13 @@ impl DesktopApp {
                     }
                     ui.label(
                         RichText::new(t.history_range)
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.muted),
                     );
                 });
             }
         });
     }
-}
-
-/// Faint pixel dots with an occasional sparkle behind the page content.
-fn backdrop(ui: &egui::Ui) {
-    let ctx = ui.ctx();
-    let rect = ui.clip_rect();
-    let dot = pixel::unit(ctx, 2.0);
-    let sparkle = pixel::unit(ctx, 1.0);
-    let step = 32.0;
-    let mut shapes = Vec::new();
-    for row in 0..=(rect.height() / step) as usize {
-        for column in 0..=(rect.width() / step) as usize {
-            let offset = if row % 2 == 0 { 0.0 } else { step / 2.0 };
-            let at = pixel::snap(
-                ctx,
-                pos2(
-                    rect.left() + 12.0 + column as f32 * step + offset,
-                    rect.top() + 12.0 + row as f32 * step,
-                ),
-            );
-            if (row * 7 + column * 3) % 11 == 0 {
-                pixel::icon_shapes(
-                    &mut shapes,
-                    at - egui::Vec2::splat(4.0 * sparkle),
-                    sparkle,
-                    &pixel::ICON_SPARKLE,
-                    theme::PAGE_DOT,
-                    theme::PAGE,
-                );
-            } else {
-                shapes.push(egui::Shape::rect_filled(
-                    egui::Rect::from_min_size(at, egui::Vec2::splat(dot)),
-                    0.0,
-                    theme::PAGE_DOT,
-                ));
-            }
-        }
-    }
-    ui.painter().extend(shapes);
 }
 
 impl DesktopApp {
@@ -673,8 +638,9 @@ impl eframe::App for DesktopApp {
         let language = self.active_config.language.unwrap_or(self.system_language);
         if language != i18n::language() {
             i18n::set(language);
-            theme::install_fonts(ctx, (self.desktop.system.ui_font)(language.tag()));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(i18n::t().window_title.into()));
+            let skin = theme::current(ctx);
+            theme::install_fonts(ctx, &skin, (self.desktop.system.ui_font)(language.tag()));
+            skin.set_window_title(ctx);
         }
         if self.page != Page::Settings {
             // Task Manager can switch starting at sign-in while the page is closed.
@@ -758,6 +724,28 @@ impl eframe::App for DesktopApp {
         }
     }
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let skin = theme::current(ui.ctx());
+        self.paint_desktop(ui, &skin);
+        // Install the complete snapshot after painting, including when the window
+        // was docked or hidden while a background reload was in progress.
+        self.themes.poll(ui.ctx());
+        let next = self.themes.resolve(&self.active_config.theme);
+        if !Arc::ptr_eq(&skin, next) {
+            if skin.fonts.custom() || next.fonts.custom() {
+                theme::install_fonts(
+                    ui.ctx(),
+                    next,
+                    (self.desktop.system.ui_font)(i18n::language().tag()),
+                );
+            }
+            theme::apply(ui.ctx(), next, self.draft.animations);
+            ui.ctx().request_repaint_of(note::id());
+        }
+    }
+}
+
+impl DesktopApp {
+    fn paint_desktop(&mut self, ui: &mut egui::Ui, skin: &theme::Theme) {
         if self.capture.is_none() {
             self.note_viewport(ui.ctx());
         }
@@ -773,6 +761,7 @@ impl eframe::App for DesktopApp {
         if let Some(edge) = self.dock.edge() {
             if minibar::show(
                 ui,
+                skin,
                 &view,
                 edge,
                 &self.gpu,
@@ -787,7 +776,7 @@ impl eframe::App for DesktopApp {
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::NIGHT)
+                    .fill(skin.rail)
                     .inner_margin(egui::Margin {
                         left: 14,
                         right: 14,
@@ -798,21 +787,25 @@ impl eframe::App for DesktopApp {
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let (text, color) = if view.diagnostics.collector_errors.is_empty() {
-                        (t.running, theme::TEAL)
+                        (t.running, skin.primary.main)
                     } else {
-                        (t.degraded, theme::GOLD)
+                        (t.degraded, skin.highlight.main)
                     };
                     ui.spacing_mut().item_spacing.x = 6.0;
                     components::pixel_dot(ui, color);
-                    ui.label(RichText::new(text).size(12.0).color(color));
+                    ui.label(
+                        RichText::new(text)
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(color),
+                    );
                     ui.add_space(8.0);
                     ui.label(
                         RichText::new((t.timing)(
                             self.active_config.sampling_ms as f64 / 1000.0,
                             view.elapsed,
                         ))
-                        .size(12.0)
-                        .color(theme::NIGHT_MUTED),
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.rail_muted),
                     );
                     let firing = view
                         .alerts
@@ -822,11 +815,11 @@ impl eframe::App for DesktopApp {
                         .count();
                     if firing > 0 {
                         ui.add_space(8.0);
-                        components::pixel_dot(ui, theme::PINK);
+                        components::pixel_dot(ui, skin.accent.main);
                         let label = egui::Label::new(
                             RichText::new((t.alerts_firing)(firing))
-                                .size(12.0)
-                                .color(theme::PINK),
+                                .font(theme::typefaces(ui).detail.clone())
+                                .color(skin.accent.main),
                         )
                         .sense(egui::Sense::click());
                         if ui
@@ -841,8 +834,8 @@ impl eframe::App for DesktopApp {
                         ui.add_space(8.0);
                         ui.label(
                             RichText::new(i18n::notice(message))
-                                .size(12.0)
-                                .color(theme::GOLD),
+                                .font(theme::typefaces(ui).detail.clone())
+                                .color(skin.highlight.main),
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -859,8 +852,8 @@ impl eframe::App for DesktopApp {
                         }
                         ui.label(
                             RichText::new(t.minibar)
-                                .size(12.0)
-                                .color(theme::NIGHT_MUTED),
+                                .font(theme::typefaces(ui).detail.clone())
+                                .color(skin.rail_muted),
                         );
                     });
                 });
@@ -873,13 +866,13 @@ impl eframe::App for DesktopApp {
                 egui::Rect::from_x_y_ranges(rect.x_range(), rect.top()..=rect.top() + border),
             ),
             0.0,
-            theme::TEAL,
+            skin.primary.main,
         );
         self.sidebar(ui, &view);
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(theme::PAGE)
+                    .fill(skin.page)
                     .inner_margin(egui::Margin {
                         left: 18,
                         right: 14,
@@ -888,33 +881,35 @@ impl eframe::App for DesktopApp {
                     }),
             )
             .show(ui, |ui| {
-                backdrop(ui);
-                self.header(ui);
-                ui.add_space(6.0);
-                // The process table scrolls by itself and fills the page.
-                if self.page == Page::Processes {
-                    self.processes(ui, &view);
-                    return;
-                }
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        match self.page {
-                            Page::Overview => self.overview(ui, &view),
-                            Page::Cpu => self.cpu(ui, &view),
-                            Page::Memory => self.memory(ui, &view),
-                            Page::Gpu => self.gpu(ui, &view),
-                            Page::Frames => self.frames(ui, &view),
-                            Page::Disk => self.disk(ui, &view),
-                            Page::Network => self.network(ui, &view),
-                            Page::Processes => {}
-                            Page::Remote => self.remote(ui, &view),
-                            Page::Alerts => self.alerts(ui, &view),
-                            Page::Tools => self.tools(ui),
-                            Page::Settings => self.settings(ui, &view),
-                        }
-                        ui.add_space(8.0);
-                    });
+                skin.backdrop(ui);
+                skin.fonts.scope(ui, self.page.key(), |ui| {
+                    self.header(ui);
+                    ui.add_space(6.0);
+                    // The process table scrolls by itself and fills the page.
+                    if self.page == Page::Processes {
+                        self.processes(ui, &view);
+                        return;
+                    }
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            match self.page {
+                                Page::Overview => self.overview(ui, &view),
+                                Page::Cpu => self.cpu(ui, &view),
+                                Page::Memory => self.memory(ui, &view),
+                                Page::Gpu => self.gpu(ui, &view),
+                                Page::Frames => self.frames(ui, &view),
+                                Page::Disk => self.disk(ui, &view),
+                                Page::Network => self.network(ui, &view),
+                                Page::Processes => {}
+                                Page::Remote => self.remote(ui, &view),
+                                Page::Alerts => self.alerts(ui, &view),
+                                Page::Tools => self.tools(ui),
+                                Page::Settings => self.settings(ui, &view),
+                            }
+                            ui.add_space(8.0);
+                        });
+                });
             });
         self.query();
     }

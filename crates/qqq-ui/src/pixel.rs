@@ -91,6 +91,18 @@ pub fn sprite(
 /// A 9×9 icon: `#` uses the foreground color, `o` the accent color.
 pub type Icon = [&'static str; 9];
 
+pub const ICON_FLOWER: Icon = [
+    "...##....",
+    "..####...",
+    "##.##.###",
+    "###oo####",
+    ".#oooo##.",
+    ".##oo##..",
+    "####.###.",
+    ".##..###.",
+    "......#..",
+];
+
 pub const ICON_STAR: Icon = [
     "....#....",
     "...###...",
@@ -439,12 +451,12 @@ pub fn icon_shapes(
     shapes: &mut Vec<Shape>,
     origin: Pos2,
     unit: f32,
-    icon: &Icon,
+    icon: &[impl AsRef<str>; 9],
     fg: Color32,
     accent: Color32,
 ) {
     sprite(shapes, origin, unit, [9, 9], |x, y| {
-        match icon[y].as_bytes()[x] {
+        match icon[y].as_ref().as_bytes()[x] {
             b'#' => Some(fg),
             b'o' => Some(accent),
             _ => None,
@@ -655,13 +667,4 @@ pub fn label(
     ui.painter().extend(shapes);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
     response
-}
-
-/// Largest art-pixel size (from `units`, descending) at which `text` fits.
-pub fn fitting_unit(ctx: &egui::Context, text: &str, width: f32, units: &[f32]) -> f32 {
-    units
-        .iter()
-        .copied()
-        .find(|&logical| text_size(text, unit(ctx, logical)).x + unit(ctx, logical) <= width)
-        .unwrap_or(units.last().copied().unwrap_or(1.0))
 }

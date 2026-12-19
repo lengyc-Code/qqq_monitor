@@ -16,14 +16,6 @@ use std::{
     ops::Range,
 };
 
-/// Color of the Markdown marks in the editor, such as `#`, `**` and list bullets.
-const MARK: Color32 = Color32::from_rgb(28, 132, 152);
-/// Text of inline code.
-const CODE: Color32 = Color32::from_rgb(184, 36, 92);
-/// Text of links: the theme's blue, dark enough for small text.
-const LINK: Color32 = Color32::from_rgb(36, 98, 200);
-const BODY: f32 = 14.0;
-const MONO: f32 = 13.0;
 /// Room for a list marker, in points.
 const MARKER: f32 = 22.0;
 /// Space between blocks, and between list items, in points.
@@ -32,15 +24,6 @@ const ITEM_GAP: f32 = 4.0;
 
 fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS
-}
-
-fn heading_size(level: u8) -> f32 {
-    match level {
-        1 => 22.0,
-        2 => 19.0,
-        3 => 17.0,
-        _ => 15.0,
-    }
 }
 
 /// How a run of text looks.
@@ -64,38 +47,49 @@ struct Style {
 }
 
 impl Style {
-    fn format(self) -> TextFormat {
-        let size = match self.heading {
-            0 => BODY,
-            level => heading_size(level),
-        };
-        let font_id = if self.code || self.block {
-            FontId::monospace(size.min(MONO).max(size - 1.0))
+    fn format(self, skin: &theme::Theme) -> TextFormat {
+        let fonts = skin.fonts.named("note");
+        let mut font_id = if self.heading == 0 {
+            fonts.body.clone()
         } else {
-            FontId::proportional(size)
+            let offset = match self.heading {
+                1 => 0.0,
+                2 => 3.0,
+                3 => 5.0,
+                _ => 7.0,
+            };
+            FontId::new(
+                (fonts.heading.size - offset).max(fonts.body.size),
+                fonts.heading.family.clone(),
+            )
         };
+        if self.code || self.block {
+            let extra = font_id.size - fonts.body.size;
+            font_id = fonts.mono.clone();
+            font_id.size += extra;
+        }
         let color = if self.mark {
-            MARK
+            skin.mark
         } else if self.code {
-            CODE
+            skin.code
         } else if self.link {
-            LINK
+            skin.link
         } else if self.quote || self.done {
-            theme::MUTED
+            skin.muted
         } else {
-            theme::INK
+            skin.ink
         };
         TextFormat {
             font_id,
             color,
             background: if self.code && !self.block {
-                theme::WELL
+                skin.well
             } else {
                 Color32::TRANSPARENT
             },
             italics: self.emphasis,
             underline: if self.link && !self.mark {
-                Stroke::new(1.0, LINK)
+                Stroke::new(1.0, skin.link)
             } else {
                 Stroke::NONE
             },
@@ -145,7 +139,7 @@ impl Styled {
     }
 
     /// The text laid out within `wrap`, with whether each section is bold.
-    fn job(&self, wrap: f32, base: Style) -> (LayoutJob, Vec<bool>) {
+    fn job(&self, skin: &theme::Theme, wrap: f32, base: Style) -> (LayoutJob, Vec<bool>) {
         let mut job = LayoutJob {
             text: self.text.clone(),
             ..Default::default()
@@ -157,7 +151,7 @@ impl Styled {
             job.sections.push(egui::text::LayoutSection {
                 leading_space: 0.0,
                 byte_range: ByteIndex(range.start)..ByteIndex(range.end),
-                format: style.format(),
+                format: style.format(skin),
             });
             bold.push(style.bold());
         }
@@ -168,6 +162,7 @@ impl Styled {
 /// Paints the bold sections of a laid-out job a second time, shifted right by about a
 /// physical pixel.
 pub fn embolden(painter: &egui::Painter, job: &LayoutJob, bold: &[bool], pos: Pos2) {
+    let skin = theme::current(painter.ctx());
     if !bold.contains(&true) {
         return;
     }
@@ -183,13 +178,13 @@ pub fn embolden(painter: &egui::Painter, job: &LayoutJob, bold: &[bool], pos: Po
     }
     let galley = painter.layout_job(job);
     let shift = pixel::unit(painter.ctx(), 0.7);
-    painter.galley(pos + vec2(shift, 0.0), galley, theme::INK);
+    painter.galley(pos + vec2(shift, 0.0), galley, skin.ink);
 }
 
 /// The editor's view of `text`: Markdown marks in color, headings larger, emphasis,
 /// links and code styled. Returns the job without a wrap width and whether each section
 /// is bold.
-pub fn highlight(text: &str) -> (LayoutJob, Vec<bool>) {
+pub fn highlight(text: &str, skin: &theme::Theme) -> (LayoutJob, Vec<bool>) {
     let mut styles = vec![Style::default(); text.len()];
     // Bytes the parser reports as content; the rest of a construct are its marks.
     let mut content = vec![false; text.len()];
@@ -248,7 +243,7 @@ pub fn highlight(text: &str) -> (LayoutJob, Vec<bool>) {
     if start < text.len() {
         styled.push(&text[start..], style_at(start));
     }
-    styled.job(f32::INFINITY, Style::default())
+    styled.job(skin, f32::INFINITY, Style::default())
 }
 
 /// Text of a block with the links in it.
@@ -586,6 +581,7 @@ struct Render {
 
 impl Render {
     fn blocks(&mut self, ui: &mut egui::Ui, blocks: &[Block], base: Style) {
+        let skin = theme::current(ui.ctx());
         for (index, block) in blocks.iter().enumerate() {
             if index > 0 {
                 ui.add_space(BLOCK_GAP);
@@ -603,7 +599,7 @@ impl Render {
                     self.inline(ui, inline, heading);
                     if *level <= 2 {
                         ui.add_space(4.0);
-                        rule(ui, theme::LINE, 2.0);
+                        rule(ui, skin.line, 2.0);
                     }
                 }
                 Block::Quote(blocks) => {
@@ -622,15 +618,18 @@ impl Render {
                         rect.left_top(),
                         vec2(pixel::unit(ui.ctx(), 3.0), rect.height()),
                     );
-                    ui.painter()
-                        .rect_filled(pixel::snap_rect(ui.ctx(), bar), 0.0, theme::TEAL);
+                    ui.painter().rect_filled(
+                        pixel::snap_rect(ui.ctx(), bar),
+                        0.0,
+                        skin.primary.main,
+                    );
                 }
                 Block::List { start, items } => self.list(ui, *start, items, base),
                 Block::Code(code) => {
                     let border = pixel::unit(ui.ctx(), 2.0);
                     egui::Frame::new()
-                        .fill(theme::WELL)
-                        .stroke(Stroke::new(border, theme::LINE))
+                        .fill(skin.well)
+                        .stroke(Stroke::new(border, skin.line))
                         .inner_margin(8)
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -645,7 +644,7 @@ impl Render {
                             label(ui, &styled, ui.available_width(), base);
                         });
                 }
-                Block::Rule => rule(ui, theme::SHADOW, 2.0),
+                Block::Rule => rule(ui, skin.shadow, 2.0),
                 Block::Table { aligns, head, rows } => self.table(ui, aligns, head, rows, base),
             }
         }
@@ -675,6 +674,7 @@ impl Render {
     }
 
     fn list(&mut self, ui: &mut egui::Ui, start: Option<u64>, items: &[Item], base: Style) {
+        let skin = theme::current(ui.ctx());
         let depth = self.depth;
         self.depth += 1;
         for (n, item) in items.iter().enumerate() {
@@ -683,7 +683,7 @@ impl Render {
             }
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                let height = BODY + 6.0;
+                let height = skin.fonts.named("note").body.size + 6.0;
                 let sense = if item.task.is_some() {
                     Sense::click()
                 } else {
@@ -707,8 +707,8 @@ impl Render {
                             rect.right_center() - vec2(4.0, 0.0),
                             egui::Align2::RIGHT_CENTER,
                             number,
-                            FontId::proportional(BODY),
-                            MARK,
+                            skin.fonts.named("note").body.clone(),
+                            skin.mark,
                         );
                     }
                     (None, None) => {
@@ -722,12 +722,12 @@ impl Render {
                         );
                         // Nested lists alternate filled and hollow squares.
                         if depth.is_multiple_of(2) {
-                            ui.painter().rect_filled(dot, 0.0, theme::TEAL);
+                            ui.painter().rect_filled(dot, 0.0, skin.primary.main);
                         } else {
                             ui.painter().rect_stroke(
                                 dot,
                                 0.0,
-                                Stroke::new(pixel::unit(&ctx, 1.5), theme::TEAL),
+                                Stroke::new(pixel::unit(&ctx, 1.5), skin.primary.main),
                                 egui::StrokeKind::Inside,
                             );
                         }
@@ -753,6 +753,7 @@ impl Render {
         rows: &[Vec<Inline>],
         base: Style,
     ) {
+        let skin = theme::current(ui.ctx());
         self.tables += 1;
         let id = ui.id().with(("note-table", self.tables));
         egui::ScrollArea::horizontal()
@@ -761,9 +762,9 @@ impl Render {
             .show(ui, |ui| {
                 // The header row is tinted, the body rows striped.
                 egui::Grid::new(id)
-                    .with_row_color(|row, _| match row {
-                        0 => Some(theme::TEAL_SOFT),
-                        row if row % 2 == 0 => Some(theme::WELL),
+                    .with_row_color(move |row, _| match row {
+                        0 => Some(skin.primary.soft),
+                        row if row % 2 == 0 => Some(skin.well),
                         _ => None,
                     })
                     .spacing(vec2(16.0, 6.0))
@@ -805,7 +806,8 @@ fn label(
     wrap: f32,
     base: Style,
 ) -> (std::sync::Arc<egui::Galley>, Pos2, egui::Response) {
-    let (job, bold) = styled.job(wrap, base);
+    let skin = theme::current(ui.ctx());
+    let (job, bold) = styled.job(&skin, wrap, base);
     let galley = ui.painter().layout_job(job.clone());
     let (pos, galley, response) = egui::Label::new(galley)
         .selectable(true)
@@ -817,7 +819,7 @@ fn label(
             &response,
             pos,
             galley.clone(),
-            theme::INK,
+            skin.ink,
             Stroke::NONE,
         );
         embolden(ui.painter(), &job, &bold, pos);
@@ -850,8 +852,9 @@ fn rule(ui: &mut egui::Ui, color: Color32, thickness: f32) {
         .rect_filled(pixel::snap_rect(&ctx, rect), 0.0, color);
 }
 
-/// A pixel check box, ticked with a teal fill when `done`.
+/// A pixel check box, ticked with the primary fill when `done`.
 fn task_box(ui: &egui::Ui, rect: egui::Rect, done: bool, hovered: bool) {
+    let skin = theme::current(ui.ctx());
     let ctx = ui.ctx();
     let side = pixel::unit(ctx, 13.0);
     let face = pixel::snap_rect(
@@ -859,12 +862,12 @@ fn task_box(ui: &egui::Ui, rect: egui::Rect, done: bool, hovered: bool) {
         egui::Rect::from_center_size(rect.center() + vec2(2.0, 0.0), Vec2::splat(side)),
     );
     let fill = match (done, hovered) {
-        (true, _) => theme::TEAL,
-        (false, true) => theme::TEAL_SOFT,
-        (false, false) => theme::PAPER,
+        (true, _) => skin.primary.main,
+        (false, true) => skin.primary.soft,
+        (false, false) => skin.paper,
     };
     ui.painter()
-        .add(pixel::panel(ctx, face, fill, theme::INK, None));
+        .add(skin.panel(ctx, face, fill, skin.outline, None));
     if done {
         let unit = pixel::unit(ctx, 1.0);
         let mut shapes = Vec::new();
@@ -873,8 +876,8 @@ fn task_box(ui: &egui::Ui, rect: egui::Rect, done: bool, hovered: bool) {
             pixel::snap(ctx, face.center() - Vec2::splat(4.5 * unit)),
             unit,
             &pixel::ICON_CHECK,
-            theme::INK,
-            theme::INK,
+            skin.on_primary,
+            skin.on_primary,
         );
         ui.painter().extend(shapes);
     }
@@ -885,10 +888,11 @@ mod tests {
     use super::*;
 
     fn marks(text: &str) -> String {
-        let (job, _) = highlight(text);
+        let skin = theme::Theme::fallback();
+        let (job, _) = highlight(text, &skin);
         job.sections
             .iter()
-            .filter(|s| s.format.color == MARK)
+            .filter(|s| s.format.color == skin.mark)
             .map(|s| &text[s.byte_range.start.0..s.byte_range.end.0])
             .collect()
     }
@@ -897,7 +901,7 @@ mod tests {
     fn the_editor_colors_marks_and_keeps_the_text() {
         let text =
             "# Title\n**bold** and *it* `code`\n- [ ] task\n> quote\n[site](https://example.com)";
-        let (job, bold) = highlight(text);
+        let (job, bold) = highlight(text, &theme::Theme::fallback());
         assert_eq!(job.text, text);
         let covered: usize = job
             .sections

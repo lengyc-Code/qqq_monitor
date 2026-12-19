@@ -1,5 +1,5 @@
 use super::super::{DesktopApp, Page};
-use crate::{components::label_width, i18n, pixel, theme};
+use crate::{components::body_width, i18n, pixel, theme};
 use eframe::egui::{self, RichText, vec2};
 use qqq_domain::{Hotkey, Reason, Shortcut};
 use qqq_engine::{AppConfig, Notice};
@@ -195,7 +195,7 @@ impl DesktopApp {
                 (Tool::Notes, &pixel::ICON_NOTE, t.tool_notes),
                 (Tool::Commands, &pixel::ICON_TERMINAL, t.tool_commands),
             ] {
-                let size = vec2(label_width(ui, &[label], 14.0) + 64.0, 34.0);
+                let size = vec2(body_width(ui, &[label]) + 64.0, 34.0);
                 if theme::pixel_button(ui, label, Some(icon), self.tool == tool, size).clicked() {
                     self.tool = tool;
                     self.recorder = Recorder::default();
@@ -203,11 +203,14 @@ impl DesktopApp {
             }
         });
         ui.add_space(4.0);
+        let skin = theme::current(ui.ctx());
         match self.tool {
-            Tool::Screenshots => self.screenshots(ui),
-            Tool::Clipboard => self.clipboard(ui),
-            Tool::Notes => self.notes(ui),
-            Tool::Commands => self.commands(ui),
+            Tool::Screenshots => skin
+                .fonts
+                .scope(ui, "screenshots", |ui| self.screenshots(ui)),
+            Tool::Clipboard => skin.fonts.scope(ui, "clipboard", |ui| self.clipboard(ui)),
+            Tool::Notes => skin.fonts.scope(ui, "notes", |ui| self.notes(ui)),
+            Tool::Commands => skin.fonts.scope(ui, "commands", |ui| self.commands(ui)),
         }
     }
 
@@ -273,6 +276,7 @@ impl DesktopApp {
     /// The row of a shortcut: a switch that names its keys and a button that records new
     /// keys, or the prompt while recording.
     pub(in crate::app) fn hotkey_row(&mut self, ui: &mut egui::Ui, shortcut: Shortcut, width: f32) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         self.record_hotkey(ui);
         ui.horizontal(|ui| {
@@ -281,13 +285,17 @@ impl DesktopApp {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             ui.vertical(|ui| {
                 if self.recorder.shortcut == Some(shortcut) {
-                    ui.label(RichText::new(t.shot_hotkey_press).color(theme::PINK));
+                    ui.label(RichText::new(t.shot_hotkey_press).color(skin.accent.main));
                     if let Some(problem) = self.recorder.problem {
                         let text = match problem {
                             Problem::Invalid => t.shot_hotkey_invalid,
                             Problem::Taken => t.hotkey_taken,
                         };
-                        ui.label(RichText::new(text).size(12.0).color(theme::ERROR));
+                        ui.label(
+                            RichText::new(text)
+                                .font(theme::typefaces(ui).detail.clone())
+                                .color(skin.error),
+                        );
                     }
                     return;
                 }
@@ -297,7 +305,7 @@ impl DesktopApp {
                     // A quick command without keys has no switch, only a button that sets
                     // its first keys.
                     let button = if keys.is_empty() {
-                        ui.label(RichText::new(t.hotkey_none).color(theme::MUTED));
+                        ui.label(RichText::new(t.hotkey_none).color(skin.muted));
                         t.hotkey_set
                     } else {
                         let option = hotkey_option(shortcut, keys);
@@ -310,7 +318,7 @@ impl DesktopApp {
                         }
                         t.shot_hotkey_change
                     };
-                    let size = vec2(label_width(ui, &[button], 14.0) + 30.0, 30.0);
+                    let size = vec2(body_width(ui, &[button]) + 30.0, 30.0);
                     if theme::pixel_button(ui, button, None, false, size).clicked() {
                         self.recorder = Recorder::start(shortcut);
                     }

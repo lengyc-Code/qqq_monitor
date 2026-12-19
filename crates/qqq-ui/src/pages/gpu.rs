@@ -6,6 +6,7 @@ use qqq_engine::MonitorView;
 
 impl DesktopApp {
     pub(in crate::app) fn gpu(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         if device_picker(
             ui,
@@ -13,7 +14,7 @@ impl DesktopApp {
             "gpu-selector",
             &mut self.gpu,
             DeviceKind::Gpu,
-            (&pixel::ICON_GPU, t.graphics_card, theme::GPU),
+            (&pixel::ICON_GPU, t.graphics_card, skin.highlight),
         ) {
             self.gpu_engine.clear();
         }
@@ -46,8 +47,8 @@ impl DesktopApp {
             MetricCard {
                 title: t.gpu_usage,
                 icon: &pixel::ICON_GPU,
-                tone: theme::GPU,
-                series: &[(&usage, theme::GOLD)],
+                tone: skin.highlight,
+                series: &[(&usage, skin.highlight.main)],
                 detail: busiest.map_or_else(
                     || t.engines_waiting.into(),
                     |(kind, value)| {
@@ -63,8 +64,8 @@ impl DesktopApp {
             MetricCard {
                 title: t.gpu_memory,
                 icon: &pixel::ICON_MEMORY,
-                tone: theme::VRAM,
-                series: &[(&memory, theme::BLUE)],
+                tone: skin.secondary,
+                series: &[(&memory, skin.secondary.main)],
                 detail: (t.gpu_memory_used)(
                     memory_kind,
                     &format_value(view.value(&id, "memory_used"), Unit::Bytes),
@@ -81,11 +82,11 @@ impl DesktopApp {
             .map(engine_name)
             .unwrap_or_default();
         let mut series = vec![
-            (&usage, "GPU", theme::GOLD),
-            (&memory, t.gpu_memory, theme::BLUE),
+            (&usage, "GPU", skin.highlight.main),
+            (&memory, t.gpu_memory, skin.secondary.main),
         ];
         if !engine_label.is_empty() {
-            series.push((&engine, engine_label.as_str(), theme::PINK));
+            series.push((&engine, engine_label.as_str(), skin.accent.main));
         }
         history_chart(
             ui,
@@ -105,8 +106,8 @@ impl DesktopApp {
         if engines.is_empty() {
             ui.label(
                 RichText::new(t.engines_missing)
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
             );
         }
         let columns = ((ui.available_width() / 130.0) as usize).clamp(2, 6);
@@ -142,14 +143,9 @@ impl DesktopApp {
                     t.dedicated_memory,
                     "dedicated_used",
                     "dedicated_total",
-                    theme::VRAM,
+                    skin.secondary,
                 ),
-                (
-                    t.shared_memory,
-                    "shared_used",
-                    "shared_total",
-                    theme::ACCENT,
-                ),
+                (t.shared_memory, "shared_used", "shared_total", skin.accent),
             ]) {
                 let used = view.value(&id, used);
                 let total = view.value(&id, total);
@@ -165,11 +161,15 @@ impl DesktopApp {
                         &format_value(total, Unit::Bytes),
                         &format_value(percent, Unit::Percent),
                     ),
-                    percent.map(|p| (p, theme::level_color(p, tone.main))),
+                    percent.map(|p| (p, skin.level_color(p, tone.main))),
                 );
             }
         });
-        ui.label(RichText::new(t.gpu_note).size(12.0).color(theme::MUTED));
+        ui.label(
+            RichText::new(t.gpu_note)
+                .font(theme::typefaces(ui).detail.clone())
+                .color(skin.muted),
+        );
     }
 }
 

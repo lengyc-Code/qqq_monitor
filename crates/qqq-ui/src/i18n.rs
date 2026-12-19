@@ -116,19 +116,19 @@ pub struct Strings {
     pub metric: fn(&str) -> Option<&'static str>,
 
     // Mascot.
-    pub mint_name: &'static str,
-    pub mint_hover: &'static str,
-    pub mint_waiting: &'static str,
-    pub mint_trouble: &'static str,
+    pub mascot_name: fn(&str) -> String,
+    pub mascot_hover: &'static str,
+    pub mascot_waiting: &'static str,
+    pub mascot_trouble: &'static str,
     /// Speech for a CPU load at or above 85 %.
-    pub mint_cpu_hot: fn(f64) -> String,
+    pub mascot_cpu_hot: fn(f64) -> String,
     /// Speech for a memory load at or above 90 %.
-    pub mint_memory_full: fn(f64) -> String,
+    pub mascot_memory_full: fn(f64) -> String,
     /// Speech for moderate CPU and memory load.
-    pub mint_busy: fn(f64, f64) -> String,
+    pub mascot_busy: fn(f64, f64) -> String,
     /// Speech for a CPU load below 15 %.
-    pub mint_relaxed: fn(f64) -> String,
-    pub mint_calm: fn(f64, f64) -> String,
+    pub mascot_relaxed: fn(f64) -> String,
+    pub mascot_calm: fn(f64, f64) -> String,
 
     // Overview.
     pub cores_detail: fn(&str) -> String,
@@ -203,6 +203,12 @@ pub struct Strings {
 
     // Settings.
     pub preferences: &'static str,
+    pub theme: &'static str,
+    pub theme_folder: &'static str,
+    pub theme_reload: &'static str,
+    pub theme_loading: &'static str,
+    pub theme_missing: fn(&str) -> String,
+    pub theme_errors: &'static str,
     pub language: &'static str,
     pub follow_system: &'static str,
     pub sampling_interval: &'static str,

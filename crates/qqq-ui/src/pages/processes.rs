@@ -1,6 +1,6 @@
 use super::super::{DesktopApp, Page};
 use crate::{
-    components::{bytes, label_width},
+    components::{body_width, bytes, label_width},
     i18n, pixel, theme,
 };
 use eframe::egui::{
@@ -18,8 +18,6 @@ const HEADER: f32 = 28.0;
 const PAD: f32 = 8.0;
 /// Width of the priority selector in the toolbar.
 const PRIORITY_WIDTH: f32 = 150.0;
-/// Room for the sort arrow after a column title.
-const ARROW: f32 = 18.0;
 /// Longest command line a tooltip shows, in characters.
 const TOOLTIP_CHARS: usize = 400;
 
@@ -85,8 +83,8 @@ impl Column {
     }
 }
 
-/// Column positions across the table width. Each fixed column fits its title, given in
-/// width by `title`, with room for the sort arrow; the command line takes the rest.
+/// Allow for the measured title and sort arrow. On narrow windows shrink the name
+/// first, then share the remaining width among fixed columns.
 fn layout(width: f32, title: impl Fn(Column) -> f32) -> Vec<(Column, f32, f32)> {
     let fixed = [
         (Column::Pid, 68.0),
@@ -96,9 +94,15 @@ fn layout(width: f32, title: impl Fn(Column) -> f32) -> Vec<(Column, f32, f32)> 
         (Column::Threads, 66.0),
         (Column::Priority, 100.0),
     ]
-    .map(|(column, least)| (column, (title(column) + PAD * 2.0 + ARROW).max(least)));
-    let name = (width * 0.22).clamp(150.0, 260.0);
-    let rest = (width - name - fixed.iter().map(|(_, w)| w).sum::<f32>()).max(0.0);
+    .map(|(column, least)| (column, (title(column) + PAD * 2.0 + 1.0).max(least)));
+    let required = fixed.iter().map(|(_, w)| w).sum::<f32>();
+    let name = (width * 0.22)
+        .clamp(150.0, 260.0)
+        .min((width - required).max(96.0))
+        .min(width);
+    let scale = ((width - name) / required).min(1.0);
+    let fixed = fixed.map(|(c, w)| (c, w * scale));
+    let rest = (width - name - required).max(0.0);
     let mut x = 0.0;
     std::iter::once((Column::Name, name))
         .chain(fixed)
@@ -211,14 +215,19 @@ impl ProcessPage {
 }
 
 /// Paints `text` in one line inside a cell, ending in an ellipsis when it does not fit.
-fn cell(ui: &egui::Ui, rect: egui::Rect, text: &str, right: bool, color: egui::Color32) {
+fn cell(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    text: &str,
+    right: bool,
+    color: egui::Color32,
+    font: &FontId,
+) {
     if text.is_empty() || rect.width() <= PAD * 2.0 {
         return;
     }
-    let mut job = LayoutJob::single_section(
-        text.to_owned(),
-        TextFormat::simple(FontId::proportional(13.0), color),
-    );
+    let mut job =
+        LayoutJob::single_section(text.to_owned(), TextFormat::simple(font.clone(), color));
     job.wrap = TextWrapping {
         max_width: rect.width() - PAD * 2.0,
         max_rows: 1,
@@ -284,6 +293,7 @@ impl DesktopApp {
     }
 
     pub(in crate::app) fn processes(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let table = view
             .processes
             .table
@@ -305,8 +315,8 @@ impl DesktopApp {
                 let t = i18n::t();
                 ui.label(
                     RichText::new((t.processes_failed)(&i18n::reason(reason)))
-                        .size(12.0)
-                        .color(theme::ERROR),
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.error),
                 );
             }
             self.table(ui, table.as_ref().zip(order.as_deref()));
@@ -321,6 +331,7 @@ impl DesktopApp {
     }
 
     fn hosts(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -339,7 +350,11 @@ impl DesktopApp {
             }
             if hosts.len() == 1 {
                 ui.add_space(4.0);
-                ui.label(RichText::new(t.wsl_hint).size(12.0).color(theme::MUTED));
+                ui.label(
+                    RichText::new(t.wsl_hint)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.muted),
+                );
             }
         });
     }
@@ -351,9 +366,10 @@ impl DesktopApp {
         order: Option<&[usize]>,
         selected: Option<&ProcessRow>,
     ) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let wsl = matches!(self.process.host, ProcessHost::Wsl(_));
-        let button = |text: &str| vec2(label_width(ui, &[text], 14.0) + 30.0, 32.0);
+        let button = |text: &str| vec2(body_width(ui, &[text]) + 30.0, 32.0);
         let (end, kill) = (button(t.end_process), button(t.kill_process));
         let count = match (table, order) {
             (Some(table), Some(order)) => (t.process_count)(order.len(), table.rows.len()),
@@ -361,7 +377,10 @@ impl DesktopApp {
         };
         // The search box takes the room the count and the actions leave.
         let actions = PRIORITY_WIDTH + end.x + if wsl { kill.x + 8.0 } else { 0.0 } + 24.0;
-        let search = (ui.available_width() - actions - label_width(ui, &[&count], 12.0) - 24.0)
+        let search = (ui.available_width()
+            - actions
+            - label_width(ui, &[&count], theme::typefaces(ui).detail.clone())
+            - 24.0)
             .clamp(140.0, 300.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -370,7 +389,11 @@ impl DesktopApp {
                     .hint_text(t.process_search)
                     .desired_width(search),
             );
-            ui.label(RichText::new(count).size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(count)
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_enabled_ui(selected.is_some(), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -414,20 +437,38 @@ impl DesktopApp {
     }
 
     fn table(&mut self, ui: &mut egui::Ui, data: Option<(&Arc<ProcessTable>, &[usize])>) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let width = ui.available_width();
-        let columns = layout(width, |column| label_width(ui, &[column.title()], 13.0));
-        let (header, _) = ui.allocate_exact_size(vec2(width, HEADER), Sense::hover());
+        let font = theme::typefaces(ui).label.clone();
+        let row_height = ROW.max(ui.fonts_mut(|f| f.row_height(&font)) + 4.0);
+        let columns = layout(width, |column| {
+            let sample = match column {
+                Column::Cpu => "100.0%",
+                Column::Memory => "999.9 MiB",
+                Column::Pid => "99999",
+                _ => "",
+            };
+            label_width(
+                ui,
+                &[&format!("{} ▼", column.title()), sample],
+                font.clone(),
+            )
+        });
+        let header_height = HEADER.max(row_height);
+        let (header, _) = ui.allocate_exact_size(vec2(width, header_height), Sense::hover());
         let painter = ui.painter();
-        painter.rect_filled(header, 0.0, theme::WELL);
+        painter.rect_filled(header, 0.0, skin.well);
         painter.hline(
             header.x_range(),
             header.bottom(),
-            Stroke::new(pixel::unit(ui.ctx(), 2.0), theme::INK),
+            Stroke::new(pixel::unit(ui.ctx(), 2.0), skin.ink),
         );
         for &(column, x, w) in &columns {
-            let rect =
-                egui::Rect::from_min_size(pos2(header.left() + x, header.top()), vec2(w, HEADER));
+            let rect = egui::Rect::from_min_size(
+                pos2(header.left() + x, header.top()),
+                vec2(w, header_height),
+            );
             if w <= 0.0 {
                 continue;
             }
@@ -455,20 +496,20 @@ impl DesktopApp {
                 });
             }
             let color = if response.hovered() {
-                theme::PINK
+                skin.accent.main
             } else {
-                theme::INK
+                skin.ink
             };
-            cell(ui, rect, &title, column.numeric(), color);
+            cell(ui, rect, &title, column.numeric(), color, &font);
         }
         let Some((table, order)) = data else {
             ui.add_space(12.0);
-            ui.label(RichText::new(t.processes_loading).color(theme::MUTED));
+            ui.label(RichText::new(t.processes_loading).color(skin.muted));
             return;
         };
         if order.is_empty() {
             ui.add_space(12.0);
-            ui.label(RichText::new(t.processes_none).color(theme::MUTED));
+            ui.label(RichText::new(t.processes_none).color(skin.muted));
             return;
         }
         ui.add_space(4.0);
@@ -477,9 +518,16 @@ impl DesktopApp {
         egui::ScrollArea::vertical()
             .id_salt("process-rows")
             .auto_shrink([false, false])
-            .show_rows(ui, ROW, order.len(), |ui, range| {
+            .show_rows(ui, row_height, order.len(), |ui, range| {
                 for index in range {
-                    self.row(ui, &table.rows[order[index]], &columns, index % 2 == 1);
+                    self.row(
+                        ui,
+                        &table.rows[order[index]],
+                        &columns,
+                        index % 2 == 1,
+                        &font,
+                        row_height,
+                    );
                 }
             });
     }
@@ -490,10 +538,13 @@ impl DesktopApp {
         row: &ProcessRow,
         columns: &[(Column, f32, f32)],
         stripe: bool,
+        font: &FontId,
+        row_height: f32,
     ) {
+        let skin = theme::current(ui.ctx());
         let info = &row.info;
         let width = ui.available_width();
-        let (rect, response) = ui.allocate_exact_size(vec2(width, ROW), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, row_height), Sense::click());
         let selected = self.process.selected.as_ref() == Some(&info.id);
         response.widget_info(|| {
             egui::WidgetInfo::selected(
@@ -508,13 +559,13 @@ impl DesktopApp {
         }
         if ui.is_rect_visible(rect) {
             let fill = if selected {
-                theme::TEAL_SOFT
+                skin.primary.soft
             } else if response.hovered() {
-                theme::PAGE
+                skin.page
             } else if stripe {
-                theme::WELL
+                skin.well
             } else {
-                theme::PAPER
+                skin.paper
             };
             ui.painter().rect_filled(rect, 0.0, fill);
             if selected {
@@ -522,17 +573,26 @@ impl DesktopApp {
                     rect.min,
                     vec2(pixel::unit(ui.ctx(), 3.0), rect.height()),
                 );
-                ui.painter().rect_filled(bar, 0.0, theme::TEAL);
+                ui.painter().rect_filled(bar, 0.0, skin.primary.main);
             }
             for &(column, x, w) in columns {
-                let cell_rect =
-                    egui::Rect::from_min_size(pos2(rect.left() + x, rect.top()), vec2(w, ROW));
+                let cell_rect = egui::Rect::from_min_size(
+                    pos2(rect.left() + x, rect.top()),
+                    vec2(w, row_height),
+                );
                 let color = match column {
-                    Column::Cpu => theme::level_color(row.cpu.unwrap_or(0.0), theme::INK),
-                    Column::Command | Column::User => theme::MUTED,
-                    _ => theme::INK,
+                    Column::Cpu => skin.level_color(row.cpu.unwrap_or(0.0), skin.ink),
+                    Column::Command | Column::User => skin.muted,
+                    _ => skin.ink,
                 };
-                cell(ui, cell_rect, &column.text(row), column.numeric(), color);
+                cell(
+                    ui,
+                    cell_rect,
+                    &column.text(row),
+                    column.numeric(),
+                    color,
+                    font,
+                );
             }
         }
         // The full command line shows over its own cell, shortened past a screenful.
@@ -574,6 +634,7 @@ impl DesktopApp {
     }
 
     fn confirm(&mut self, ctx: &egui::Context) {
+        let skin = theme::current(ctx);
         let Some((id, name, action)) = self.process.confirm.clone() else {
             return;
         };
@@ -583,12 +644,12 @@ impl DesktopApp {
         } else {
             t.end_process
         };
-        let modal = egui::Modal::new(egui::Id::new("process-confirm")).show(ctx, |ui| {
+        let modal = skin.fonts.modal(ctx, "process-confirm", "processes", |ui| {
             ui.set_width(380.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(
                 RichText::new((t.end_confirm)(&name, id.pid))
-                    .size(15.0)
+                    .font(theme::typefaces(ui).dialog())
                     .strong(),
             );
             ui.label(
@@ -597,12 +658,12 @@ impl DesktopApp {
                 } else {
                     t.end_warning
                 })
-                .color(theme::MUTED),
+                .color(skin.muted),
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let width = |ui: &egui::Ui, text: &str| label_width(ui, &[text], 14.0) + 40.0;
+                let width = |ui: &egui::Ui, text: &str| body_width(ui, &[text]) + 40.0;
                 let (yes, no) = (
                     vec2(width(ui, label), 34.0),
                     vec2(width(ui, t.cancel), 34.0),
@@ -630,7 +691,9 @@ mod tests {
     #[test]
     fn columns_fill_the_width_and_keep_numbers_visible() {
         for width in [700.0, 1100.0, 1800.0] {
-            let columns = layout(width, |column| column.title().chars().count() as f32 * 7.0);
+            let columns = layout(width, |column| {
+                column.title().chars().count() as f32 * 7.0 + 18.0
+            });
             let (_, x, w) = *columns.last().unwrap();
             assert_eq!(columns.len(), 8);
             assert!((x + w - width).abs() < 0.01);

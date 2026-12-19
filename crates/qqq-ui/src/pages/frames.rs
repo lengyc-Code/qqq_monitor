@@ -14,6 +14,7 @@ impl DesktopApp {
     }
 
     pub(in crate::app) fn frames(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let enabled = self.active_config.frame_monitoring;
         theme::card().show(ui, |ui| {
@@ -24,7 +25,7 @@ impl DesktopApp {
                     ui,
                     Some(&pixel::ICON_FRAMES),
                     t.frame_monitoring,
-                    theme::ACCENT,
+                    skin.accent,
                 );
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 let mut on = enabled;
@@ -33,17 +34,21 @@ impl DesktopApp {
                 }
             });
             if !enabled {
-                ui.label(RichText::new(t.frames_off).size(12.0).color(theme::MUTED));
+                ui.label(
+                    RichText::new(t.frames_off)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.muted),
+                );
                 return;
             }
             match view.diagnostics.collector_errors.get(FRAMES) {
                 Some(Reason::TracingDenied) => {
                     ui.label(
                         RichText::new(t.frames_denied)
-                            .size(12.0)
-                            .color(theme::WARNING),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.warning),
                     );
-                    let size = vec2(label_width(ui, &[t.frames_restart], 14.0) + 64.0, 34.0);
+                    let size = vec2(body_width(ui, &[t.frames_restart]) + 64.0, 34.0);
                     if theme::pixel_button(
                         ui,
                         t.frames_restart,
@@ -64,8 +69,8 @@ impl DesktopApp {
                 Some(reason) => {
                     ui.label(
                         RichText::new(i18n::reason(reason))
-                            .size(12.0)
-                            .color(theme::ERROR),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.error),
                     );
                 }
                 None if view
@@ -75,16 +80,16 @@ impl DesktopApp {
                 {
                     ui.label(
                         RichText::new(t.frames_target)
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.muted),
                     );
                     device_details(ui, view, FRAMES, true);
                 }
                 None => {
                     ui.label(
                         RichText::new(t.frames_waiting)
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.muted),
                     );
                 }
             }
@@ -103,8 +108,8 @@ impl DesktopApp {
                 MetricCard {
                     title: t.fps,
                     icon: &pixel::ICON_FRAMES,
-                    tone: theme::CPU,
-                    series: &[(&fps, theme::TEAL)],
+                    tone: skin.primary,
+                    series: &[(&fps, skin.primary.main)],
                     detail: (t.fps_detail)(&current(&mean)),
                     template: RATE_TEMPLATE,
                 }
@@ -112,8 +117,8 @@ impl DesktopApp {
                 MetricCard {
                     title: t.frame_time,
                     icon: &pixel::ICON_CLOCK,
-                    tone: theme::ACCENT,
-                    series: &[(&mean, theme::PINK)],
+                    tone: skin.accent,
+                    series: &[(&mean, skin.accent.main)],
                     detail: (t.frame_time_detail)(&current(&longest)),
                     template: RATE_TEMPLATE,
                 }
@@ -127,7 +132,7 @@ impl DesktopApp {
                     t.fps_chart,
                     Unit::FramesPerSecond,
                     self.range,
-                    &[(&fps, t.fps, theme::TEAL)],
+                    &[(&fps, t.fps, skin.primary.main)],
                     160.0,
                 );
                 history_chart(
@@ -138,13 +143,17 @@ impl DesktopApp {
                     Unit::Milliseconds,
                     self.range,
                     &[
-                        (&mean, t.frame_time, theme::PINK),
-                        (&longest, t.frame_time_max, theme::GOLD),
+                        (&mean, t.frame_time, skin.accent.main),
+                        (&longest, t.frame_time_max, skin.highlight.main),
                     ],
                     160.0,
                 );
             });
         }
-        ui.label(RichText::new(t.frames_note).size(12.0).color(theme::MUTED));
+        ui.label(
+            RichText::new(t.frames_note)
+                .font(theme::typefaces(ui).detail.clone())
+                .color(skin.muted),
+        );
     }
 }

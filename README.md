@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="crates/qqq-ui/assets/logo.png" alt="QQQ Monitor logo: MINT holding a monitoring panel" width="260">
+  <img src="themes/mint/about.png" alt="QQQ Monitor logo: MINT holding a monitoring panel" width="260">
 </p>
 
 <h1 align="center">QQQ Monitor</h1>
 
 <p align="center">
-  A pixel-art, anime-style performance monitor for Windows, with MINT the mascot keeping an eye on your PC.<br>
+  A pixel-art, anime-style performance monitor for Windows, with a mascot of your choice keeping an eye on your PC.<br>
   Rust 2024 · egui / wgpu (DX12) · Windows x64 · MIT
 </p>
 
@@ -38,7 +38,7 @@ Navigation and the mascot sit on the left and the current page on the right. The
 | Remote | Linux hosts over SSH: a device profile (host name, distribution, kernel and architecture, processor, memory and swap, uptime, load average), CPU and memory trends, read and write of a chosen disk, traffic of a chosen adapter, file system capacity and a heat grid of the logical cores |
 | Alerts | The alert rules with device and metric, condition, current value and state; adding, editing, enabling, disabling and removing rules; a test notification; the alerts fired in this session |
 | Tools | Buttons at the top switch between four tools. Screenshots: taking a screenshot and opening the screenshot folder; switching and changing the screenshot shortcut, the number to keep; the recent screenshots with thumbnail, time taken, size and file size, to copy, open or delete. Clipboard: switching clipboard history, the number to keep and clearing it; the entries from newest to oldest with previews of text, pictures and files, each copied back with one click or deleted. Notes: opening the notes, starting a new note and opening the notes folder; switching and changing the notes shortcut; every note with its title, when it changed and its first lines, to open or delete. Commands: adding a quick command; every quick command with its name, how it runs, its first command lines and its shortcut, to run, edit or delete, with its shortcut set, switched and changed |
-| Settings | On the left, language, sampling interval, default history range, animations, edge docking, minimize to tray, frame monitoring, the screenshot shortcut, the notes shortcut, clipboard history, the quick command sound, autostart and starting hidden in the notification area; on the right, the project logo, the version, an introduction and a button that opens the GitHub page; at the bottom, runtime status, collector diagnostics, history memory and a manual device refresh |
+| Settings | On the left, theme, language, sampling interval, default history range, animations, edge docking, minimize to tray, frame monitoring, the screenshot shortcut, the notes shortcut, clipboard history, the quick command sound, autostart and starting hidden in the notification area; on the right, the theme artwork, the version, an introduction and a button that opens the GitHub page; at the bottom, runtime status, collector diagnostics, history memory and a manual device refresh |
 
 Metric definitions:
 
@@ -53,20 +53,21 @@ The engine keeps up to 15 minutes of history for every metric, and the buttons a
 
 ### Edge docking and the mini bar
 
-Drag the window to the top, left or right screen edge and release it: the window collapses into an always-on-top mini bar that keeps showing CPU, memory, GPU and GPU memory usage.
+Drag the window to the top, left or right screen edge and release it. The window collapses into an always-on-top mini bar showing CPU, memory, GPU and GPU memory usage. The examples below use Mint Pixel.
 
 <p align="center">
   <img src="docs/images/dock-top.en.png" alt="Mini bar on the top edge"><br>
-  <sub>Top bar: values above segmented level strips</sub>
+  <sub>Top bar with segmented level strips</sub>
 </p>
 
 <p align="center">
   <img src="docs/images/dock-right.en.png" alt="Mini bar on a side edge"><br>
-  <sub>Side bar: pixel ring gauges</sub>
+  <sub>Side bar with pixel ring gauges</sub>
 </p>
 
+- Themes can use segmented or continuous strips at the top and pixel rings, smooth arcs or bars along the sides.
 - GPU and GPU memory follow the card selected on the GPU page, which defaults to the card with the most memory.
-- With frame monitoring on, the mini bar adds FPS, the frame rate of the foreground app, which turns orange below 50 and red below 30; the top bar widens to 640 points and the side bar grows to 316 points.
+- Turning on frame monitoring adds the foreground app’s FPS. Below 50 FPS the gauge uses the theme’s high-load color. Below 30 FPS it uses the error color. The top bar widens to 640 points and the side bar grows to 316 points.
 - Drag the mini bar along its edge or onto another edge. Dropping it away from every edge restores the full window at the drop point; double-clicking the bar or pressing its expand button restores the window's previous position and size.
 - While a game, video or other app runs full screen in the foreground on the mini bar's monitor, the mouse passes through the bar and every click goes to that app, so a game steered with the mouse keeps the focus. Once an ordinary window is in front again, the bar can be dragged and expanded as usual.
 - The three buttons in the status bar of the main window dock it to the top, left or right edge directly.
@@ -119,7 +120,7 @@ Drag the window to the top, left or right screen edge and release it: the window
 ### Screenshots
 
 - Press the screenshot shortcut (`Ctrl+Alt+A` by default), click Take screenshot under Screenshots on the Tools page, or choose Take screenshot from the notification-area icon's menu: the screen freezes and dims, with a hint at the top. The capture covers every monitor in physical pixels.
-- Drag to select a region: it keeps its brightness inside a teal border, with its size shown beside it. A click without dragging captures the whole monitor under the pointer; a right-click while dragging starts the selection over, and Esc or a right-click ends the screenshot.
+- Drag to select a region. The selection keeps its original brightness, with a border in the theme’s primary color and its size shown alongside. A click without dragging captures the whole monitor under the pointer; a right-click while dragging starts the selection over, and Esc or a right-click ends the screenshot.
 - When you release the mouse, the region is copied to the clipboard and saved as a PNG in `%LOCALAPPDATA%\qqq_monitor\data\screenshots`, named like `QQQ Screenshot 2026-10-15 143012.png`.
 - Screenshots on the Tools page lists the recent screenshots with thumbnail, time taken, size and file size; each can be copied back to the clipboard, opened with the default program or deleted. Clicking a thumbnail opens the picture too, and Open folder opens the screenshot folder. Keep 10, 20, 50 or 100 screenshots (20 by default); beyond that number the oldest go first. The app manages only files whose names start with `QQQ Screenshot`, and other files in the folder stay as they are.
 - Take screenshot on the Tools page takes the main window off the screen before freezing it and brings the window back afterwards; the shortcut and the tray menu freeze the screen as it is.
@@ -136,7 +137,7 @@ Drag the window to the top, left or right screen edge and release it: the window
 
 - Press the notes shortcut (`Ctrl+Alt+N` by default), click Open notes under Notes on the Tools page, or choose Notes from the notification-area icon's menu: the note window appears above every other window with the keyboard focus, ready for typing. Pressing the shortcut again in the note hides it. This works while the main window is minimized, sits in the tray or docks as the mini bar.
 - The note window is a small pixel-style window of its own: drag its title bar to move it and its lower right corner to resize it. The buttons on the right of the title bar are, in order, All notes, New note, Edit or Preview, Delete note and Hide. It first appears at the top right of the work area of the main window's monitor and afterwards where you left it, at the size you gave it.
-- Notes are Markdown. While you edit, Markdown marks show in teal, headings are larger and bold, and emphasis, inline code and links have their own styles. `Ctrl+E` or the Edit/Preview button switches to the preview, which shows headings, bold, italics, strikethrough, inline code and code blocks, quotes, numbered and bulleted lists, task lists, tables, rules and links. In the preview, a click on a task's box ticks or unticks it in the Markdown text; web and mail links open in their default program; text can be selected and copied, and a double click on the empty area returns to editing.
+- Notes are Markdown. While you edit, Markdown marks use the theme’s marker color, headings are larger and bold, and emphasis, inline code and links have their own styles. `Ctrl+E` or the Edit/Preview button switches to the preview, which shows headings, bold, italics, strikethrough, inline code and code blocks, quotes, numbered and bulleted lists, task lists, tables, rules and links. In the preview, a click on a task's box ticks or unticks it in the Markdown text; web and mail links open in their default program; text can be selected and copied, and a double click on the empty area returns to editing.
 - Keep as many notes as you like: `Ctrl+N` or the + button starts a new note, All notes lists every note by when it changed, and a click switches to it. Deleting a note asks for confirmation.
 - Each note is a Markdown file in `%LOCALAPPDATA%\qqq_monitor\data\notes`, named like `QQQ Note 2026-10-23 143012.md`, which other editors can open as well. A note is saved a moment after you stop typing, and at least every 5 seconds while you keep typing; `Ctrl+S` saves at once, and hiding the note or exiting the app saves too. Emptying a note removes its file. Notes on the Tools page lists every note with its title, when it changed and its first lines, to open or delete, and Open folder opens the notes folder.
 - Both the Notes tool and the Settings page switch the notes shortcut on and off. To change it, click Change under Notes and press the new combination; the rules match the screenshot shortcut, and each shortcut has a combination of its own.
@@ -151,26 +152,41 @@ Drag the window to the top, left or right screen edge and release it: the window
 - Every run plays a short sound: a short chime when the sessions start, two falling notes when a session fails to start. The switch on the Commands tab and in Settings turns it off. While the window sits in the tray or docks as the mini bar, a balloon from the tray icon also shows the command's name and how many sessions started, or why the run failed; clicking the balloon opens the window.
 - To give a quick command a shortcut, click Set and press a combination; the rules match the screenshot shortcut, and every shortcut has a combination of its own. Afterwards the checkbox switches the shortcut on and off, and Change records new keys. Shortcuts are global and work while the window sits in the tray or docks as the mini bar. When a session fails to start, for example because the working folder has moved, the status bar says why.
 
-### MINT, the mascot
+### Themes and mascots
 
-MINT is a girl with long teal hair, a pink streak and fluffy white cat ears. A black cat plush rests on her headband, she wears a white capelet and a black dress, and a golden bell hangs at her collar; the interface colors come from her look. She lives at the bottom of the sidebar and changes her expression and lines with the live CPU and memory load, so the sidebar doubles as a health indicator:
+Choose a card under **Settings → Preferences → Theme**. Your choice is applied and saved immediately. The main window, mini bar, notes and screenshot overlay use the theme’s colors and fonts.
+
+| Theme | `theme` setting | Mascot and style |
+| --- | --- | --- |
+| [Mint Pixel](themes/mint/theme.toml) (default) | `"mint"` | MINT with cat ears, pale aqua panels, pixel numbers and segmented rings |
+| [Luna Night](themes/luna/theme.toml) | `"luna"` | LUNA the star witch, midnight blue panels, cyan and violet charts and smooth arcs |
+| [Momo Bloom](themes/momo/theme.toml) | `"momo"` | MOMO with bunny ears, peach and cream panels, flowers, smooth type and horizontal gauges |
+
+The mascot at the bottom of the sidebar responds to CPU load, memory usage and collector status. With animations on, she bobs gently once a second. Short windows give the navigation buttons priority.
+
+The picture shows MINT’s six expressions. The first matching row in the table determines the mood. Positions refer to the picture. Sheet cells are numbered from left to right across each row in `mascot.png`.
 
 <p align="center">
   <img src="docs/images/mascot-moods.png" alt="MINT's six expressions">
 </p>
 
-| Position | Mood | Asset | Trigger |
+| Position in picture | Mood | Sheet cell | Trigger |
 | --- | --- | --- | --- |
-| Top left | Relaxed | `mint-1` | CPU below 15% |
-| Top middle | Calm | `mint-4` | Normal load |
-| Top right | Busy | `mint-3` | CPU at 50% or memory at 75% |
-| Bottom left | Overloaded | `mint-5` | CPU at 85% or memory at 90% |
-| Bottom middle | Trouble | `mint-2` | A collector reports an error |
-| Bottom right | Waiting | `mint-6` | Waiting for the first CPU and memory readings after start |
+| Bottom right | Waiting | 6 | CPU or memory has no current reading |
+| Bottom middle | Trouble | 2 | A collector reports an error |
+| Bottom left | Overloaded | 5 | CPU at least 85% or memory at least 90% |
+| Top right | Busy | 3 | CPU at least 50% or memory at least 75% |
+| Top left | Relaxed | 1 | CPU below 15% |
+| Top middle | Calm | 4 | All other readings |
 
-The build script `crates/qqq-ui/build.rs` generates the bust in the sidebar from the illustrations `mint-1` to `mint-6` in [`crates/qqq-ui/assets/mascot`](crates/qqq-ui/assets/mascot): the white background connected to the image border becomes transparent, and every 10 × 10 block of source pixels becomes one sprite pixel. Each sprite pixel is drawn on a whole number of physical pixels, so the edges stay crisp. Replace the illustrations and rebuild to update the mascot. `mint-0` is the project logo. The Settings page shows the same logo as the top of this file, `crates/qqq-ui/assets/logo.png`.
+#### Custom themes
 
-With animations on, MINT bobs gently once a second. The animation runs on scheduled repaints, so the app redraws rarely while idle.
+1. Click **Open folder** and copy the `luna` folder to `my-sky`. The folder name is the theme ID.
+2. Edit `name` in `theme.toml`. Use `[speech.en]` for English dialogue, `[title]` for the sidebar title, `[icons]` for menu icons and `[dock]` for the mini bar.
+3. Set global fonts in `[fonts]`. Override headings, numeric values and chart ticks for individual pages in tables such as `[page_fonts.overview]`. Place font files in `fonts/` and PNG icons in `icons/`.
+4. Replace the six-cell `mascot.png` and optional `about.png` as needed. Click **Reload** and select your theme. An active pack refreshes in place.
+
+The [theme guide](themes/README.md) lists the fields, asset dimensions and examples. Expand **Theme loading issues** to see which file needs attention.
 
 ### Application icon
 
@@ -184,15 +200,16 @@ The application icon is a pixel monitor with MINT's cat ears: a pink pulse runs 
 
 The interface is available in English, 简体中文 (Simplified Chinese) and 日本語 (Japanese). By default it follows the system: at startup it picks the first supported language from the Windows display language preferences, uses Simplified Chinese for every Chinese variant, and falls back to English. The Language row on the Settings page offers System default or a specific language; a click switches the whole interface and the window title at once and saves the choice.
 
-Pages, cards, charts, status and error messages, device names and details, MINT's lines and the startup failure dialog all follow the interface language; the pixel-font captions at the top of each page, numbers and units look the same in every language. Simplified Chinese and English use the embedded Noto Sans CJK SC font; Japanese uses the system's Yu Gothic UI (or Meiryo UI, MS UI Gothic), so kanji take their Japanese shapes, with Noto Sans CJK SC for any character the system font lacks.
+The interface language controls page text, device details, messages and default dialogue. The mascot uses the theme’s localized dialogue when available. English page captions, numbers and units stay the same across languages. Theme fonts take priority. Missing glyphs use the system language font and embedded Noto Sans CJK SC. For Japanese, the app looks for Yu Gothic UI, Meiryo UI and MS UI Gothic in that order.
 
 ### Configuration
 
-The Settings page applies changes with Apply & save: the sampling interval (0.5, 1 or 2 seconds), the default history range, animations, edge docking and minimize to tray take effect at once, and a background thread writes them to a TOML file. The language takes effect and is saved as soon as you click it. Autostart takes effect as soon as you tick or clear it: the program adds itself, started with `--autostart`, to the current user's Windows startup programs or removes itself from them, and the Startup apps page of Task Manager lists the entry as well; the checkbox shows the actual state of that entry, including when it is disabled in Task Manager. The option beneath it, Start hidden in the notification area, is on by default; it takes effect and is saved as soon as you click it, and can be changed while autostart is on. The adapter selection, window position and size, docked edge and mini bar position are saved on close. Remote hosts are saved as soon as you add, edit or remove one or trust its host key; passwords and passphrases are kept in Windows Credential Manager, not in the configuration file. Frame monitoring takes effect and is saved as soon as you click it, alert rules are saved as soon as you add, edit, switch or remove one, and quick commands are saved as soon as you add, edit or remove one or set, switch or change its shortcut; the quick command sound switch is saved as soon as you click it. The screenshot and notes shortcuts and their switches, the number of screenshots to keep, clipboard history and the number of entries to keep take effect and are saved as soon as you change them; the note window's position and size are saved on close.
+The Settings page applies changes with Apply & save: the sampling interval (0.5, 1 or 2 seconds), the default history range, animations, edge docking and minimize to tray take effect at once, and a background thread writes them to a TOML file. Theme and language choices take effect and are saved as soon as you click them. Autostart takes effect as soon as you tick or clear it: the program adds itself, started with `--autostart`, to the current user's Windows startup programs or removes itself from them, and the Startup apps page of Task Manager lists the entry as well; the checkbox shows the actual state of that entry, including when it is disabled in Task Manager. The option beneath it, Start hidden in the notification area, is on by default; it takes effect and is saved as soon as you click it, and can be changed while autostart is on. The adapter selection, window position and size, docked edge and mini bar position are saved on close. Remote hosts are saved as soon as you add, edit or remove one or trust its host key; passwords and passphrases are kept in Windows Credential Manager, not in the configuration file. Frame monitoring takes effect and is saved as soon as you click it, alert rules are saved as soon as you add, edit, switch or remove one, and quick commands are saved as soon as you add, edit or remove one or set, switch or change its shortcut; the quick command sound switch is saved as soon as you click it. The screenshot and notes shortcuts and their switches, the number of screenshots to keep, clipboard history and the number of entries to keep take effect and are saved as soon as you change them; the note window's position and size are saved on close.
 
 | File | Location |
 | --- | --- |
 | Configuration | `%APPDATA%\qqq_monitor\config\config.toml` |
+| Themes | `themes/` next to the executable. Cargo builds also look in the workspace root. |
 | Remote host passwords | Windows Credential Manager, generic credentials `qqq_monitor/ssh/<host ID>` |
 | Logs | `%LOCALAPPDATA%\qqq_monitor\data\logs`, rotated daily, 7 files kept |
 | Screenshots | `%LOCALAPPDATA%\qqq_monitor\data\screenshots`, the recent screenshots |
@@ -201,7 +218,11 @@ The Settings page applies changes with Apply & save: the sampling interval (0.5,
 
 ## Getting started
 
-### Requirements
+### Run a release
+
+Extract the full ZIP and launch `qqq_monitor.exe`. Keep `themes` next to the executable when moving the app to keep all three bundled packs available. Use `--themes-dir` to choose another theme directory.
+
+### Requirements for building from source
 
 - Windows x64 and a graphics adapter with DX12 support
 - Rust 1.99 or newer, target `x86_64-pc-windows-msvc`
@@ -225,6 +246,8 @@ Each executable runs one instance at a time: starting it again shows the running
 | `--capture PATH` | Starts the real GUI, saves the window as a PNG after about 8 seconds and exits, leaving the user configuration as it is; the parent folder of `PATH` must exist |
 | `--page PAGE` | Opens a page, and with `--capture` picks the page to capture: `overview`, `cpu`, `memory`, `gpu`, `frames`, `disk`, `network`, `processes`, `remote`, `alerts`, `tools`, `settings` |
 | `--dock EDGE` | Starts as the mini bar: `top`, `left`, `right`; with `--capture` it captures the mini bar |
+| `--theme ID` | Select a theme by folder name, e.g. `--theme my-sky`. Works with `--capture` |
+| `--themes-dir PATH` | Set the themes directory for this run. Each direct subfolder is one pack |
 | `--lang LANG` | Starts in an interface language, like choosing it on the Settings page: `zh-CN`, `en`, `ja`; with `--capture` it captures pages in that language |
 | `--autostart` | The argument of the autostart entry; with Start hidden in the notification area on, only the icon appears |
 | `--replace` | Waits for the running instance of the same executable to exit, then starts; the restart with administrator rights uses it |
@@ -234,6 +257,7 @@ Each executable runs one instance at a time: starting it again shows the running
 cargo run --release -- --capture "$PWD\target\gpu.png" --page gpu
 cargo run --release -- --capture "$PWD\target\dock-left.png" --dock left
 cargo run --release -- --capture "$PWD\target\settings-ja.png" --page settings --lang ja
+cargo run --release -- --capture "$PWD\target\momo.png" --theme momo --page overview
 ```
 
 ## Architecture
@@ -257,11 +281,12 @@ flowchart TD
 | --- | --- |
 | `src/` | Logging setup, wiring, system language detection, the DX12 window and window icon, the command-line smoke test and capture, orderly shutdown |
 | `build.rs`, `assets/` | Multi-size application icon and resource script, embedded into the EXE at build time |
+| `themes/` | Mint Pixel, Luna Night, Momo Bloom and the theme guide |
 | `crates/qqq-domain/` | Devices (including the frames of the foreground app), metrics, units (including frames per second and milliseconds), reading states and unavailability reasons, process instances and actions, remote host endpoints and sessions, screenshot pictures, clipboard contents and the screenshot, notes and quick command shortcuts, plus the `Collector`, `CollectorFactory`, `ProcessPlatform`, `RemotePlatform` and `SecretStore` interfaces |
 | `crates/qqq-platform-windows/` | CPU and memory through sysinfo; network through IP Helper; disk I/O, GPU engines and GPU memory through PDH; graphics cards through DXGI; local volume capacity; monitor work areas and mouse state; the user's display languages; window icons from the EXE resources; the notification-area icon, its menu and the taskbar button; Windows processes listed in one system call, ended and reprioritized; processes of running WSL distributions read and handled through `wsl.exe`; remote host passwords and passphrases in Windows Credential Manager; autostart through the current user's `Run` registry key; the frame rate and frame time of the foreground app from the DXGI and Direct3D 9 Present events of ETW; Windows notifications under an application identity registered with a Start menu shortcut; restarting with administrator rights; the global screenshot, notes and quick command shortcuts, the frozen screen and the region selection window; Windows PowerShell sessions for quick commands, with or without a console window; following, reading and setting text, bitmaps and file lists on the clipboard; local time, opening files with their default program and web addresses in the default browser. Native calls live in `native.rs`, `tray.rs`, `process.rs`, `secret.rs`, `autostart.rs`, `frames.rs`, `notify.rs`, `capture.rs`, `clipboard.rs`, `powershell.rs` and `sound.rs`, with RAII handle management |
-| `crates/qqq-engine/` | Sampling schedule, counter deltas and warm-up, bounded history and display projection, on-demand process polling with process CPU usage, process actions on their own thread, a connection thread with a reconnect policy for each remote host, frame collection switched by the configuration, alert rule evaluation with notifications on their own thread, immutable views, configuration (including the interface language, remote hosts, frame monitoring, alert rules, the screenshot, clipboard and notes settings and the quick commands) with background saving, and language-neutral command and configuration notices |
+| `crates/qqq-engine/` | Sampling schedule, counter deltas and warm-up, bounded history and display projection, on-demand process polling with process CPU usage, process actions on their own thread, a connection thread with a reconnect policy for each remote host, frame collection switched by the configuration, alert rule evaluation with notifications on their own thread, immutable views, configuration (including the theme, interface language, remote hosts, frame monitoring, alert rules, the screenshot, clipboard and notes settings and the quick commands) with background saving, and language-neutral command and configuration notices |
 | `crates/qqq-remote/` | SSH client (russh): sign-in with a password, a private key or the SSH agent, host key checks against the trusted key or `known_hosts`, a POSIX shell on the host that reads `/proc` and `df`, rates by the host's clock, and the hosts of `~/.ssh/config` for importing |
-| `crates/qqq-ui/` | Twelve pages including frames, process management, remote hosts, alerts and the tools page with screenshots, clipboard history, notes and quick commands, edge docking and the mini bar, the tray presence, the screenshot library (PNG files written and read on a background thread), the clipboard history, the always-on-top note window and the note files (Markdown files read and written on a background thread), Markdown highlighting and rendering (pulldown-cmark), charts and shared components, the theme, pixel drawing (bitmap font, icons, sprites), the mascot (pixel sprites generated from illustrations at build time), interface text in three languages and the embedded CJK font |
+| `crates/qqq-ui/` | Twelve pages including frames, process management, remote hosts, alerts and the tools page with screenshots, clipboard history, notes and quick commands, edge docking and the mini bar, the tray presence, the screenshot library (PNG files written and read on a background thread), the clipboard history, the always-on-top note window and the note files (Markdown files read and written on a background thread), Markdown highlighting and rendering (pulldown-cmark), charts and shared components, the theme, pixel drawing (bitmap font, icons, sprites), theme pack loading and mascot textures, interface text in three languages and the embedded CJK font |
 
 ### Data flow
 
@@ -317,7 +342,7 @@ cargo run -p qqq-remote --example probe -- 127.0.0.1 test --port 2222 --password
 
 While the server runs, the Remote page can add host `127.0.0.1` with port `2222` and password `test` as well.
 
-The automated tests cover rate calculation, warm-up and failure recovery, staleness, the history budget and projection gaps, slow collector isolation, the command limit, configuration saving and corruption protection, GPU counter parsing, docking edge detection and mini bar placement, process CPU usage and instance matching, process polling and action results, Windows process enumeration and per-instance actions, WSL process output parsing, remote host connection states and the reconnect policy, host key checks, parsing of Linux `/proc` and `df` output with rates by the host's clock, `~/.ssh/config` import, Windows Credential Manager access, the hold time, recovery and notification interval of alert rules, the runtime flow of the frame monitoring switch and alert notifications, frame counting (the foreground app, swap chain choice, pauses), per-entry recovery of alert rules, escaping of notification text, parsing and writing of the screenshot and notes shortcuts, the clipboard's bitmap and file list formats, saving and the number kept in the screenshot library, duplicate handling and the memory limit of the clipboard history, saving, naming, emptying and deleting note files, Markdown highlighting, parsing and task ticking, per-field recovery of the screenshot, clipboard and notes settings, the sessions, limits and per-entry recovery of quick commands, the encoding of PowerShell commands, ending a session together with the processes it started, the WAV images of the quick command sounds, system language matching, the text table and alert metric names of every language and the width of MINT's lines. Runtime tests drive the complete engine with controllable fake collectors.
+The automated tests cover rate calculation, warm-up and failure recovery, staleness, the history budget and projection gaps, slow collector isolation, the command limit, configuration saving and corruption protection, GPU counter parsing, docking edge detection and mini bar placement, process CPU usage and instance matching, process polling and action results, Windows process enumeration and per-instance actions, WSL process output parsing, remote host connection states and the reconnect policy, host key checks, parsing of Linux `/proc` and `df` output with rates by the host's clock, `~/.ssh/config` import, Windows Credential Manager access, the hold time, recovery and notification interval of alert rules, the runtime flow of the frame monitoring switch and alert notifications, frame counting (the foreground app, swap chain choice, pauses), per-entry recovery of alert rules, escaping of notification text, parsing and writing of the screenshot and notes shortcuts, the clipboard's bitmap and file list formats, saving and the number kept in the screenshot library, duplicate handling and the memory limit of the clipboard history, saving, naming, emptying and deleting note files, Markdown highlighting, parsing and task ticking, per-field recovery of the screenshot, clipboard and notes settings, the sessions, limits and per-entry recovery of quick commands, the encoding of PowerShell commands, ending a session together with the processes it started, the WAV images of the quick command sounds, system language matching, the text table and alert metric names of every language and the width of the mascot's lines. Runtime tests drive the complete engine with controllable fake collectors.
 
 ## Releasing
 
@@ -327,7 +352,7 @@ The automated tests cover rate calculation, warm-up and failure recovery, stalen
 .\scripts\release.ps1 -NotesFile <notes file>
 ```
 
-The script first makes sure the working tree is clean, `main` is checked out and in step with `origin/main`, the tag is new and the GitHub CLI (`gh`) is signed in. It then runs the fmt, Clippy and release test checks above, builds the `x86_64-pc-windows-msvc` release with the C runtime linked statically, confirms the program needs no VC++ runtime and runs the smoke test. The program, `LICENSE`, the font license and the three READMEs go into `target\dist\v<version>\qqq_monitor-v<version>-x86_64-pc-windows-msvc.zip`, with `SHA256SUMS.txt` beside it. Finally it pushes `main` and an annotated tag, creates the GitHub release and uploads both files.
+The script first makes sure the working tree is clean, `main` is checked out and in step with `origin/main`, the tag is new and the GitHub CLI (`gh`) is signed in. It then runs the fmt, Clippy and release test checks above, builds the `x86_64-pc-windows-msvc` release with the C runtime linked statically, confirms the program needs no VC++ runtime and runs the smoke test. The executable, `themes`, the three READMEs, supporting documents and images, `LICENSE` and the font license go into `target\dist\v<version>\qqq_monitor-v<version>-x86_64-pc-windows-msvc.zip`, with `SHA256SUMS.txt` beside it. Finally it pushes `main` and an annotated tag, creates the GitHub release and uploads both files.
 
 | Option | Effect |
 | --- | --- |
@@ -342,6 +367,7 @@ The design documents are written in Simplified Chinese.
 
 | Document | Contents |
 | --- | --- |
+| [Theme guide](themes/README.md) | Local packs, mascots, colors, icons, page fonts and mini bar settings |
 | [Technical plan](docs/TECHNICAL_PLAN.md) | First-release scope, technology choices, metric definitions, GUI visual and interaction guidelines, performance budget and risks |
 | [Architecture](docs/ARCHITECTURE.md) | Workspace roles, dependency direction, interfaces, sampling and rendering data flow, error handling and extension steps |
 | [Implementation and acceptance plan](docs/IMPLEMENTATION_PLAN.md) | Development phases, delivery order and checkable acceptance criteria |

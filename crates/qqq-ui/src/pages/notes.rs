@@ -38,13 +38,13 @@ impl DesktopApp {
     }
 
     pub(in crate::app) fn notes(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let shared = Arc::clone(&self.note);
         let directory = note::lock(&shared).notes.directory.clone();
         theme::card().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            let size =
-                |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 64.0, 34.0);
+            let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 64.0, 34.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let open = size(ui, t.note_open);
@@ -71,12 +71,12 @@ impl DesktopApp {
                     }
                 }
             });
-            let width = label_width(ui, &[t.shot_hotkey], 14.0) + 8.0;
+            let width = body_width(ui, &[t.shot_hotkey]) + 8.0;
             self.hotkey_row(ui, Shortcut::Note, width);
             ui.label(
                 RichText::new((t.note_about)(&directory.display().to_string()))
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
             );
         });
         let window = note::lock(&shared);
@@ -95,8 +95,8 @@ impl DesktopApp {
         if let Some(error) = &window.notes.error {
             ui.label(
                 RichText::new(i18n::notice(&Notice::NoteFile(error.text().into())))
-                    .size(12.0)
-                    .color(theme::ERROR),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.error),
             );
         }
         if notes.is_empty() {
@@ -105,7 +105,7 @@ impl DesktopApp {
             } else {
                 t.note_loading
             };
-            ui.label(RichText::new(text).color(theme::MUTED));
+            ui.label(RichText::new(text).color(skin.muted));
             return;
         }
         let mut action = None;
@@ -130,13 +130,14 @@ impl DesktopApp {
 
 /// A note's title, when it changed, its first lines and its buttons.
 fn card(ui: &mut egui::Ui, note: &Note, confirm: bool, local_time: LocalTime) -> Option<Action> {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     let mut action = None;
     let response = theme::card().clickable().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            pixel::icon(ui, &pixel::ICON_NOTE, 1.5, theme::INK, theme::GOLD);
+            pixel::icon(ui, &pixel::ICON_NOTE, 1.5, skin.ink, skin.highlight.main);
             let title = match note.title() {
                 "" => t.note_untitled,
                 title => title,
@@ -145,17 +146,17 @@ fn card(ui: &mut egui::Ui, note: &Note, confirm: bool, local_time: LocalTime) ->
         });
         ui.label(
             RichText::new(note::changed(note.modified, local_time))
-                .size(12.0)
-                .color(theme::MUTED),
+                .font(theme::typefaces(ui).detail.clone())
+                .color(skin.muted),
         );
         let preview = preview(&note.text);
         if !preview.is_empty() {
-            ui.label(RichText::new(preview).size(12.0));
+            ui.label(RichText::new(preview).font(theme::typefaces(ui).detail.clone()));
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let button = |ui: &mut egui::Ui, label: &str, selected: bool| {
-                let size = vec2(label_width(ui, &[label], 14.0) + 26.0, 30.0);
+                let size = vec2(body_width(ui, &[label]) + 26.0, 30.0);
                 theme::pixel_button(ui, label, None, selected, size).clicked()
             };
             if button(ui, t.open, false) {

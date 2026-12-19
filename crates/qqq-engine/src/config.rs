@@ -17,6 +17,9 @@ pub enum DockEdge {
     Right,
 }
 
+/// Folder name of the default theme pack.
+pub const DEFAULT_THEME: &str = "mint";
+
 /// Interface language, saved as a BCP 47 tag.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Language {
@@ -267,6 +270,8 @@ impl QuickCommand {
 pub struct AppConfig {
     /// Interface language; `None` follows the system display language at each start.
     pub language: Option<Language>,
+    /// A directory name. Only the UI knows which packs are installed.
+    pub theme: String,
     pub sampling_ms: u64,
     pub history_secs: u64,
     pub animations: bool,
@@ -320,6 +325,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             language: None,
+            theme: DEFAULT_THEME.into(),
             sampling_ms: 1000,
             history_secs: 60,
             animations: true,
@@ -351,6 +357,13 @@ impl Default for AppConfig {
 
 impl AppConfig {
     pub fn validate(&self) -> Result<(), Notice> {
+        if self.theme.trim().is_empty()
+            || matches!(self.theme.as_str(), "." | "..")
+            || self.theme.contains(['/', '\\', ':'])
+            || self.theme.chars().any(char::is_control)
+        {
+            return Err(Notice::InvalidValue);
+        }
         if ![500, 1000, 2000].contains(&self.sampling_ms) {
             return Err(Notice::InvalidSampling);
         }
@@ -514,6 +527,7 @@ impl ConfigStore {
                         };
                     }
                     field!(language, Option<Language>);
+                    field!(theme, String);
                     field!(sampling_ms, u64);
                     field!(history_secs, u64);
                     field!(animations, bool);

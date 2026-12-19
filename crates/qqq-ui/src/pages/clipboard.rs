@@ -42,6 +42,7 @@ impl DesktopApp {
     }
 
     pub(in crate::app) fn clipboard(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let on = self.active_config.clipboard_manager;
         theme::card().show(ui, |ui| {
@@ -54,11 +55,15 @@ impl DesktopApp {
                 }
             });
             if !on {
-                ui.label(RichText::new(t.clip_off).size(12.0).color(theme::MUTED));
+                ui.label(
+                    RichText::new(t.clip_off)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.muted),
+                );
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let width = label_width(ui, &[t.keep], 14.0) + 8.0;
+                let width = body_width(ui, &[t.keep]) + 8.0;
                 ui.add_sized([width, 30.0], egui::Label::new(t.keep));
                 ui.horizontal_wrapped(|ui| {
                     for count in CLIPBOARD_HISTORY {
@@ -69,14 +74,18 @@ impl DesktopApp {
                     }
                     if !self.clips.entries.is_empty() {
                         ui.add_space(6.0);
-                        let size = vec2(label_width(ui, &[t.clip_clear], 14.0) + 30.0, 30.0);
+                        let size = vec2(body_width(ui, &[t.clip_clear]) + 30.0, 30.0);
                         if theme::pixel_button(ui, t.clip_clear, None, false, size).clicked() {
                             self.clips.clear();
                         }
                     }
                 });
             });
-            ui.label(RichText::new(t.clip_note).size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(t.clip_note)
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
+            );
         });
         section_title(
             ui,
@@ -85,7 +94,7 @@ impl DesktopApp {
             &(t.clip_count)(self.clips.entries.len()),
         );
         if self.clips.entries.is_empty() {
-            ui.label(RichText::new(t.clip_empty).color(theme::MUTED));
+            ui.label(RichText::new(t.clip_empty).color(skin.muted));
             return;
         }
         let mut action = None;
@@ -127,6 +136,7 @@ fn kind(entry: &ClipEntry) -> (&'static pixel::Icon, String) {
 
 /// An entry with its kind, age, content and buttons. Clicking the content copies it too.
 fn entry_card(ui: &mut egui::Ui, entry: &ClipEntry) -> Option<Action> {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     let mut action = None;
     theme::card().show(ui, |ui| {
@@ -134,17 +144,20 @@ fn entry_card(ui: &mut egui::Ui, entry: &ClipEntry) -> Option<Action> {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let (icon, label) = kind(entry);
-            pixel::icon(ui, icon, 1.5, theme::INK, theme::GOLD);
-            ui.label(RichText::new(label).size(13.0).strong());
+            pixel::icon(ui, icon, 1.5, skin.ink, skin.highlight.main);
+            ui.label(
+                RichText::new(label)
+                    .font(theme::typefaces(ui).label.clone())
+                    .strong(),
+            );
             ui.label(
                 RichText::new(ago(entry.at.elapsed().as_secs()))
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let size =
-                    |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 26.0, 30.0);
+                let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 26.0, 30.0);
                 let remove = size(ui, t.delete);
                 if theme::pixel_button(ui, t.delete, None, false, remove).clicked() {
                     action = Some(Action::Remove(entry.id));
@@ -157,9 +170,11 @@ fn entry_card(ui: &mut egui::Ui, entry: &ClipEntry) -> Option<Action> {
         });
         let content = match &*entry.clip {
             Clip::Text(_) => ui.add(
-                egui::Label::new(RichText::new(entry.preview.as_ref()).size(13.0))
-                    .wrap()
-                    .sense(egui::Sense::click()),
+                egui::Label::new(
+                    RichText::new(entry.preview.as_ref()).font(theme::typefaces(ui).label.clone()),
+                )
+                .wrap()
+                .sense(egui::Sense::click()),
             ),
             Clip::Picture(_) => match &entry.thumbnail {
                 Some(texture) => {
@@ -180,9 +195,11 @@ fn entry_card(ui: &mut egui::Ui, entry: &ClipEntry) -> Option<Action> {
                     lines.push((t.clip_more)(paths.len() - FILE_LINES));
                 }
                 ui.add(
-                    egui::Label::new(RichText::new(lines.join("\n")).size(13.0))
-                        .wrap()
-                        .sense(egui::Sense::click()),
+                    egui::Label::new(
+                        RichText::new(lines.join("\n")).font(theme::typefaces(ui).label.clone()),
+                    )
+                    .wrap()
+                    .sense(egui::Sense::click()),
                 )
             }
         };

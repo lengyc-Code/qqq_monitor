@@ -1,5 +1,5 @@
 use super::{super::DesktopApp, tools::hotkey_option};
-use crate::{components::*, i18n, pixel, theme};
+use crate::{components::*, i18n, mascot, pixel, theme};
 use eframe::egui::{self, RichText, vec2};
 use qqq_domain::Shortcut;
 use qqq_engine::{AppConfig, Language, MonitorCommand, MonitorView, Notice};
@@ -8,10 +8,8 @@ use qqq_engine::{AppConfig, Language, MonitorCommand, MonitorView, Notice};
 const HISTORY_BUDGET: f64 = 16.0 * 1024.0 * 1024.0;
 /// Widest history usage bar, in points.
 const BAR_WIDTH: f32 = 520.0;
-/// The logo shown in the README, with MINT holding a monitor panel.
-const LOGO: &[u8] = include_bytes!("../../assets/logo.png");
-/// Width of the logo on the page, in points.
-const LOGO_WIDTH: f32 = 200.0;
+/// Width of the theme artwork on the page, in points.
+const ARTWORK_WIDTH: f32 = 200.0;
 /// The project's home on GitHub.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// Language, toolkit, platform and license, as under the README title.
@@ -67,12 +65,82 @@ impl DesktopApp {
 
     /// Returns the card's outer height so a neighbouring card can match it.
     fn preferences(&mut self, ui: &mut egui::Ui) -> f32 {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         theme::card()
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
-                tag(ui, Some(&pixel::ICON_GEAR), t.preferences, theme::ACCENT);
-                let width = label_width(
+                ui.horizontal_wrapped(|ui| {
+                    tag(ui, Some(&pixel::ICON_GEAR), t.preferences, skin.accent);
+                    ui.label(RichText::new(t.theme).color(skin.muted));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let loading = self.themes.loading();
+                        let reload = if loading {
+                            t.theme_loading
+                        } else {
+                            t.theme_reload
+                        };
+                        if ui
+                            .add_enabled(!loading, egui::Button::new(reload))
+                            .clicked()
+                        {
+                            self.themes.reload(ui.ctx());
+                        }
+                        let dir = &self.themes.root;
+                        if ui
+                            .button(t.theme_folder)
+                            .on_hover_text(dir.display().to_string())
+                            .clicked()
+                        {
+                            match std::fs::create_dir_all(dir) {
+                                Ok(()) => (self.desktop.system.open_path)(dir),
+                                Err(e) => self.message = Some(Notice::System(e.to_string())),
+                            }
+                        }
+                    });
+                });
+                let mut choice = None;
+                let count = (ui.available_width() / 140.0).floor().clamp(2.0, 4.0) as usize;
+                for row in self.themes.items().chunks(count) {
+                    ui.columns(count, |columns| {
+                        for (column, pack) in columns.iter_mut().zip(row) {
+                            let selected = skin.id == pack.id;
+                            if theme_option(column, pack, selected).clicked()
+                                && self.active_config.theme != pack.id
+                            {
+                                choice = Some(pack.id.clone());
+                            }
+                        }
+                    });
+                }
+                if let Some(id) = choice {
+                    self.apply_now(|config| config.theme = id);
+                }
+                if !self.themes.contains(&self.active_config.theme) {
+                    ui.colored_label(skin.warning, (t.theme_missing)(&self.active_config.theme));
+                }
+                if !self.themes.errors().is_empty() {
+                    ui.collapsing(
+                        RichText::new(format!(
+                            "{} ({})",
+                            t.theme_errors,
+                            self.themes.errors().len()
+                        ))
+                        .color(skin.warning),
+                        |ui| {
+                            for error in self.themes.errors() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(error)
+                                            .font(theme::typefaces(ui).detail.clone()),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        },
+                    );
+                }
+                let width = body_width(
                     ui,
                     &[
                         t.language,
@@ -88,7 +156,6 @@ impl DesktopApp {
                         t.tool_commands,
                         t.autostart,
                     ],
-                    14.0,
                 ) + 8.0;
                 // Each row is a label column followed by controls; chips and long texts
                 // wrap beside the label rather than under it.
@@ -148,7 +215,7 @@ impl DesktopApp {
                         .changed()
                     {
                         // A preview until the draft is applied or dropped.
-                        theme::apply(ui.ctx(), self.draft.animations);
+                        theme::animations(ui.ctx(), self.draft.animations);
                     }
                 });
                 ui.horizontal(|ui| {
@@ -244,7 +311,7 @@ impl DesktopApp {
                     });
                 });
                 ui.horizontal(|ui| {
-                    let width = (label_width(ui, &[t.apply_save], 14.0) + 76.0).max(150.0);
+                    let width = (body_width(ui, &[t.apply_save]) + 76.0).max(150.0);
                     if theme::pixel_button(
                         ui,
                         t.apply_save,
@@ -261,8 +328,8 @@ impl DesktopApp {
                     }
                     ui.label(
                         RichText::new(i18n::save_status(&self.view.save_status))
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.muted),
                     );
                 });
             })
@@ -271,17 +338,18 @@ impl DesktopApp {
             .height()
     }
 
-    /// The project logo above the name, the version, an introduction and a button to the
+    /// The theme artwork above the name, the version, an introduction and a button to the
     /// GitHub page, at least `min_height` tall to match the card beside it.
     fn about(&mut self, ui: &mut egui::Ui, min_height: f32) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         theme::card().min_height(min_height).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             let bottom = ui.min_rect().bottom();
-            tag(ui, Some(&pixel::ICON_HEART), t.about, theme::DISK);
+            tag(ui, Some(&pixel::ICON_HEART), t.about, skin.highlight);
             // The content sits in the middle of the room the neighbouring card leaves, by
             // the height it took in the previous pass.
-            let id = ui.id().with("about-content");
+            let id = ui.id().with(("about-content", &skin.id));
             let previous = ui.data(|d| d.get_temp::<f32>(id));
             if let Some(height) = previous {
                 ui.add_space(((bottom - ui.cursor().top() - height) / 2.0).max(0.0));
@@ -289,33 +357,41 @@ impl DesktopApp {
             let top = ui.cursor().top();
             ui.vertical_centered(|ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
-                if let Some(logo) = logo(ui.ctx()) {
+                {
+                    let logo =
+                        skin.artwork
+                            .load(ui.ctx(), &skin.mascot, egui::TextureOptions::LINEAR);
                     let size = logo.size_vec2();
-                    let width = LOGO_WIDTH.min(ui.available_width());
+                    let width = ARTWORK_WIDTH.min(ui.available_width());
                     ui.add(egui::Image::from_texture((
                         logo.id(),
                         size * (width / size.x),
                     )));
                 }
-                pixel::label(
+                let fonts = theme::typefaces(ui);
+                fonts.value.label(
                     ui,
                     "QQQ MONITOR",
-                    2.0,
-                    theme::PINK,
-                    pixel::Effect::Drop(theme::INK),
+                    "",
+                    skin.accent.main,
+                    fonts.value_shadow.then_some(skin.outline),
                 );
-                pixel::label(
+                fonts.kicker.label(
                     ui,
                     concat!("v", env!("CARGO_PKG_VERSION")),
-                    1.5,
-                    theme::MUTED,
-                    pixel::Effect::Plain,
+                    "",
+                    skin.muted,
+                    None,
                 );
                 ui.add_space(4.0);
                 ui.label(t.about_intro);
-                ui.label(RichText::new(STACK).size(12.0).color(theme::MUTED));
+                ui.label(
+                    RichText::new(STACK)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.muted),
+                );
                 ui.add_space(4.0);
-                let size = vec2(label_width(ui, &[t.about_github], 14.0) + 64.0, 34.0);
+                let size = vec2(body_width(ui, &[t.about_github]) + 64.0, 34.0);
                 if theme::pixel_button(ui, t.about_github, Some(&pixel::ICON_STAR), false, size)
                     .on_hover_text(REPOSITORY)
                     .clicked()
@@ -337,6 +413,7 @@ impl DesktopApp {
 
     /// Runtime status across the page's width, with the refresh button on the right.
     fn diagnostics(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         theme::card().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
@@ -345,11 +422,11 @@ impl DesktopApp {
                     ui,
                     Some(&pixel::ICON_CLOCK),
                     t.runtime_status,
-                    theme::NETWORK,
+                    skin.secondary,
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let size = vec2(
-                        (label_width(ui, &[t.refresh_devices], 14.0) + 76.0).max(160.0),
+                        (body_width(ui, &[t.refresh_devices]) + 76.0).max(160.0),
                         38.0,
                     );
                     if theme::pixel_button(
@@ -374,39 +451,124 @@ impl DesktopApp {
             )));
             let used = view.diagnostics.history_bytes as f64 / HISTORY_BUDGET * 100.0;
             ui.allocate_ui(vec2(ui.available_width().min(BAR_WIDTH), 16.0), |ui| {
-                segment_bar(ui, Some(used), theme::level_color(used, theme::BLUE), 16.0);
+                segment_bar(
+                    ui,
+                    Some(used),
+                    skin.level_color(used, skin.secondary.main),
+                    16.0,
+                );
             });
             if view.diagnostics.collector_errors.is_empty() {
-                ui.label(RichText::new(t.collectors_ok).size(12.0).color(theme::GOOD));
+                ui.label(
+                    RichText::new(t.collectors_ok)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.good),
+                );
             }
             for (source, error) in &view.diagnostics.collector_errors {
                 ui.label(
                     RichText::new((t.labeled)(source, &i18n::reason(error)))
-                        .size(12.0)
-                        .color(theme::ERROR),
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.error),
                 );
             }
         });
     }
 }
 
-/// The project logo of the README, decoded on first use and kept in the context.
-fn logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let id = egui::Id::new("project-logo");
-    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
-        return Some(texture);
+/// Show each preset in its own colors even before it is selected.
+fn theme_option(ui: &mut egui::Ui, preset: &theme::Theme, selected: bool) -> egui::Response {
+    let t = i18n::t();
+    let label = preset.name(i18n::language());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 76.0), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, selected, label)
+    });
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let outline = if selected {
+            preset.primary.main
+        } else {
+            preset.rail_edge
+        };
+        let face = rect.shrink(2.0);
+        painter.add(preset.panel(ui.ctx(), face, preset.rail_panel, outline, None));
+        let portrait = mascot::preview(ui.ctx(), preset);
+        let label = fit_end(
+            ui,
+            label,
+            theme::typefaces(ui).detail.clone(),
+            (face.width() - 54.0).max(50.0),
+        );
+        let label_space = label_width(ui, &[&label], theme::typefaces(ui).detail.clone()).max(50.0);
+        let width = (face.width() - label_space - 18.0).clamp(32.0, 76.0);
+        let center = face.center() - vec2((label_space + 5.0) * 0.5, 0.0);
+        let size = portrait.size_vec2() * (width / portrait.size_vec2().x);
+        painter.image(
+            portrait.id(),
+            egui::Rect::from_center_size(center, size),
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+        let text = face.center() + vec2((width + 5.0) * 0.5, -9.0);
+        painter.text(
+            text,
+            egui::Align2::CENTER_CENTER,
+            label,
+            theme::typefaces(ui).detail.clone(),
+            preset.rail_text,
+        );
+        for (index, tone) in [
+            preset.primary,
+            preset.accent,
+            preset.highlight,
+            preset.secondary,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = text + vec2((index as f32 - 1.5) * 13.0, 20.0);
+            painter.rect_filled(
+                egui::Rect::from_center_size(at, vec2(10.0, 10.0)),
+                preset.radius.min(5),
+                tone.main,
+            );
+        }
+        if selected {
+            let mut shapes = Vec::new();
+            pixel::icon_shapes(
+                &mut shapes,
+                face.right_top() + vec2(-15.0, 5.0),
+                1.0,
+                &pixel::ICON_CHECK,
+                preset.primary.main,
+                preset.primary.main,
+            );
+            painter.extend(shapes);
+        }
+        if selected || response.hovered() || response.has_focus() {
+            let active = theme::current(ui.ctx());
+            let color = if response.hovered() || response.has_focus() {
+                active.secondary.main
+            } else {
+                active.primary.main
+            };
+            painter.rect_stroke(
+                rect,
+                preset.radius,
+                egui::Stroke::new(2.0, color),
+                egui::StrokeKind::Inside,
+            );
+        }
     }
-    let image = image::load_from_memory_with_format(LOGO, image::ImageFormat::Png)
-        .ok()?
-        .into_rgba8();
-    let size = [image.width() as usize, image.height() as usize];
-    let texture = ctx.load_texture(
-        "project-logo",
-        egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
-        egui::TextureOptions::LINEAR,
-    );
-    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
-    Some(texture)
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(format!(
+            "{label} · {}\n{}",
+            preset.id,
+            (t.mascot_name)(&preset.mascot)
+        ))
 }
 
 #[cfg(test)]
@@ -420,12 +582,14 @@ mod tests {
         draft.animations = false;
         let mut config = AppConfig {
             language: Some(Language::Japanese),
+            theme: "custom".into(),
             frame_monitoring: true,
             ..AppConfig::default()
         };
         draft.apply(&mut config);
         assert_eq!((config.sampling_ms, config.animations), (2000, false));
         assert_eq!(config.language, Some(Language::Japanese));
+        assert_eq!(config.theme, "custom");
         assert!(config.frame_monitoring);
         assert!(SettingsDraft::of(&config) == draft);
     }

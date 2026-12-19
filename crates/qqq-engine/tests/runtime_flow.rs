@@ -170,7 +170,7 @@ fn in_flight_limit_is_explicit_and_shutdown_flushes_accepted_save() {
     };
     client
         .try_command(MonitorCommand::SaveConfig {
-            config: config.clone(),
+            config: Box::new(config.clone()),
             explicit: true,
         })
         .unwrap();
@@ -190,6 +190,16 @@ fn config_recovers_fields_and_preserves_corrupt_file_until_explicit_save() {
     assert_eq!(loaded.config.sampling_ms, 1000);
     assert!(!loaded.config.animations);
     assert_eq!(loaded.config.history_secs, 300);
+    assert_eq!(loaded.config.theme, DEFAULT_THEME);
+    fs::write(
+        scratch.config(),
+        "theme = '../invalid'\nanimations = false\n",
+    )
+    .unwrap();
+    let loaded = ConfigStore::load(scratch.config());
+    assert!(loaded.warning.is_some());
+    assert_eq!(loaded.config.theme, DEFAULT_THEME);
+    assert!(!loaded.config.animations);
     let broken = "this is [broken";
     fs::write(scratch.config(), broken).unwrap();
     let mut loaded = ConfigStore::load(scratch.config());
@@ -207,6 +217,7 @@ fn every_setting_round_trips() {
     // hold values, so that every field is written.
     let config = AppConfig {
         language: Some(Language::Japanese),
+        theme: "自定义星空".into(),
         sampling_ms: 500,
         history_secs: 900,
         animations: false,
@@ -621,7 +632,7 @@ fn remote_hosts_wait_for_the_user_and_leave_no_trace_once_removed() {
     config.remote_hosts.clear();
     client
         .try_command(MonitorCommand::SaveConfig {
-            config,
+            config: Box::new(config),
             explicit: true,
         })
         .unwrap();
@@ -772,7 +783,7 @@ fn frames_run_only_while_switched_on_and_alerts_notify_once() {
     config.frame_monitoring = true;
     client
         .try_command(MonitorCommand::SaveConfig {
-            config: config.clone(),
+            config: Box::new(config.clone()),
             explicit: true,
         })
         .unwrap();
@@ -794,7 +805,7 @@ fn frames_run_only_while_switched_on_and_alerts_notify_once() {
     config.frame_monitoring = false;
     client
         .try_command(MonitorCommand::SaveConfig {
-            config,
+            config: Box::new(config),
             explicit: true,
         })
         .unwrap();

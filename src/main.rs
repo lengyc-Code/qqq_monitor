@@ -8,7 +8,9 @@ use qqq_domain::{DeviceKind, ProcessHost, SampleState};
 use qqq_engine::{
     AlertEvent, ConfigStore, DockEdge, Language, MonitorCommand, MonitorRuntime, Services,
 };
-use qqq_ui::{CaptureOptions, Desktop, DesktopApp, Display, Input, Page, Shell, System, i18n};
+use qqq_ui::{
+    CaptureOptions, Desktop, DesktopApp, Display, Input, Page, Shell, System, ThemePacks, i18n,
+};
 use std::{
     path::PathBuf,
     sync::Arc,
@@ -32,7 +34,7 @@ fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.iter().any(|s| s == "--help") {
         println!(
-            "QQQ Monitor\n  --smoke-test          检查四类真实性能采集\n  --capture PATH        启动 GUI，8 秒后截图并退出\n  --page PAGE           打开或截图的页面：overview/cpu/memory/gpu/frames/disk/network/processes/remote/alerts/tools/settings\n  --dock EDGE           以迷你状态栏吸附在屏幕边缘启动：top/left/right\n  --lang LANG           以指定界面语言启动：zh-CN/en/ja\n  --autostart           以开机自动启动的方式启动：开启“开机启动时直接收进托盘”时只显示托盘图标\n  --replace             等同一个可执行文件正在运行的实例退出后再启动"
+            "QQQ Monitor\n  --smoke-test          检查四类真实性能采集\n  --capture PATH        启动 GUI，8 秒后截图并退出\n  --page PAGE           打开或截图的页面：overview/cpu/memory/gpu/frames/disk/network/processes/remote/alerts/tools/settings\n  --dock EDGE           以迷你状态栏吸附在屏幕边缘启动：top/left/right\n  --theme ID            以主题包目录名指定主题\n  --themes-dir PATH     从指定目录加载主题包\n  --lang LANG           以指定界面语言启动：zh-CN/en/ja\n  --autostart           以开机自动启动的方式启动：开启“开机启动时直接收进托盘”时只显示托盘图标\n  --replace             等同一个可执行文件正在运行的实例退出后再启动"
         );
         return Ok(());
     }
@@ -84,6 +86,15 @@ fn run() -> Result<(), String> {
             .map(String::as_str),
     );
     i18n::set(config.language.unwrap_or(system_language));
+    let themes_dir = match args.iter().position(|s| s == "--themes-dir") {
+        Some(i) => std::path::absolute(
+            args.get(i + 1)
+                .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                .ok_or("--themes-dir 需要目录路径")?,
+        )
+        .map_err(|e| e.to_string())?,
+        None => ThemePacks::default_directory(),
+    };
     let services = Services {
         processes: qqq_platform_windows::processes(),
         remote: qqq_remote::ssh(qqq_platform_windows::secrets()),
@@ -101,6 +112,18 @@ fn run() -> Result<(), String> {
             .map_err(|notice| i18n::notice(&notice))?;
     if args.iter().any(|s| s == "--smoke-test") {
         return smoke_test(&mut runtime);
+    }
+    let themes = ThemePacks::load(themes_dir.clone());
+    if let Some(index) = args.iter().position(|s| s == "--theme") {
+        let id = args.get(index + 1).ok_or("--theme 需要主题包目录名")?;
+        if !themes.contains(id) {
+            return Err(format!(
+                "无法从 {} 加载主题 {id}\n{}",
+                themes_dir.display(),
+                themes.errors().join("\n")
+            ));
+        }
+        config.theme.clone_from(id);
     }
     let page = match args
         .iter()
@@ -205,6 +228,7 @@ fn run() -> Result<(), String> {
                 cc,
                 client,
                 config,
+                themes,
                 page,
                 capture,
                 desktop,

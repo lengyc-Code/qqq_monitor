@@ -236,12 +236,13 @@ impl DesktopApp {
     }
 
     pub(in crate::app) fn commands(&mut self, ui: &mut egui::Ui) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let commands = self.active_config.quick_commands.clone();
         theme::card().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             if commands.len() < MAX_QUICK_COMMANDS {
-                let size = vec2(label_width(ui, &[t.command_new], 14.0) + 64.0, 34.0);
+                let size = vec2(body_width(ui, &[t.command_new]) + 64.0, 34.0);
                 if theme::pixel_button(ui, t.command_new, Some(&pixel::ICON_PLUS), true, size)
                     .clicked()
                 {
@@ -255,8 +256,8 @@ impl DesktopApp {
             }
             ui.label(
                 RichText::new(t.command_about)
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
             );
         });
         section_title(
@@ -266,7 +267,7 @@ impl DesktopApp {
             &(t.command_count)(commands.len()),
         );
         if commands.is_empty() {
-            ui.label(RichText::new(t.command_empty).color(theme::MUTED));
+            ui.label(RichText::new(t.command_empty).color(skin.muted));
         }
         let mut action = None;
         for (index, command) in commands.iter().enumerate() {
@@ -286,18 +287,18 @@ impl DesktopApp {
                 if confirm && background > 0 {
                     ui.label(
                         RichText::new((t.command_delete_ends)(background))
-                            .size(12.0)
-                            .color(theme::WARNING),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.warning),
                     );
                 }
                 if running > 0 {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        pixel_dot(ui, theme::GOOD);
+                        pixel_dot(ui, skin.good);
                         ui.label(
                             RichText::new((t.command_running)(running))
-                                .size(12.0)
-                                .color(theme::GOOD),
+                                .font(theme::typefaces(ui).detail.clone())
+                                .color(skin.good),
                         );
                     });
                 }
@@ -309,13 +310,16 @@ impl DesktopApp {
                 if !command.directory.is_empty() {
                     summary = format!("{summary} · {}", command.directory);
                 }
-                ui.label(RichText::new(summary).size(12.0).color(theme::MUTED));
+                ui.label(
+                    RichText::new(summary)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.muted),
+                );
                 ui.label(
                     RichText::new(preview(&command.commands))
-                        .monospace()
-                        .size(12.0),
+                        .font(theme::typefaces(ui).mono.clone()),
                 );
-                let width = label_width(ui, &[t.shot_hotkey], 14.0) + 8.0;
+                let width = body_width(ui, &[t.shot_hotkey]) + 8.0;
                 self.hotkey_row(ui, Shortcut::Command(index), width);
             });
         }
@@ -346,12 +350,13 @@ impl DesktopApp {
     }
 
     fn command_editor(&mut self, ctx: &egui::Context) {
+        let skin = theme::current(ctx);
         let Some(mut editor) = self.command_page.editor.take() else {
             return;
         };
         let t = i18n::t();
         let editing = editor.id.is_some();
-        let modal = egui::Modal::new(egui::Id::new("command-editor")).show(ctx, |ui| {
+        let modal = skin.fonts.modal(ctx, "command-editor", "commands", |ui| {
             ui.set_width(DIALOG_WIDTH);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(
@@ -360,7 +365,7 @@ impl DesktopApp {
                 } else {
                     t.command_add_title
                 })
-                .size(16.0)
+                .font(theme::typefaces(ui).dialog())
                 .strong(),
             );
             let labels = [
@@ -370,7 +375,7 @@ impl DesktopApp {
                 t.command_window,
                 t.command_directory,
             ];
-            let width = label_width(ui, &labels, 14.0) + 8.0;
+            let width = body_width(ui, &labels) + 8.0;
             let row = |ui: &mut egui::Ui, label: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -418,13 +423,16 @@ impl DesktopApp {
                 );
             });
             if let Some(error) = &editor.error {
-                ui.label(RichText::new(error).size(12.0).color(theme::ERROR));
+                ui.label(
+                    RichText::new(error)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.error),
+                );
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let size =
-                    |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 40.0, 34.0);
+                let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 40.0, 34.0);
                 let (yes, no) = (size(ui, t.command_save), size(ui, t.cancel));
                 let save = theme::pixel_button(ui, t.command_save, None, true, yes).clicked();
                 let cancel = theme::pixel_button(ui, t.cancel, None, false, no).clicked();
@@ -465,12 +473,13 @@ fn header(
     confirm: bool,
     running: bool,
 ) -> Option<Action> {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     let mut action = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        pixel::icon(ui, &pixel::ICON_TERMINAL, 1.5, theme::INK, theme::TEAL);
-        let size = |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 30.0, 30.0);
+        pixel::icon(ui, &pixel::ICON_TERMINAL, 1.5, skin.ink, skin.primary.main);
+        let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 30.0, 30.0);
         let buttons: Vec<(&str, bool, Action)> = if confirm {
             vec![
                 (t.cancel, false, Action::Confirm(None)),
@@ -496,7 +505,7 @@ fn header(
             ui.add(
                 egui::Label::new(
                     RichText::new(&command.name)
-                        .size(theme::SECTION_TITLE)
+                        .font(theme::typefaces(ui).section.clone())
                         .strong(),
                 )
                 .truncate(),

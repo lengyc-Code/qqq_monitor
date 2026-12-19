@@ -193,23 +193,24 @@ fn rule_device(view: &MonitorView, hosts: &[RemoteHost], rule: &AlertRule) -> St
 }
 
 /// State of a rule in words and as a color.
-fn state_text(view: &MonitorView, rule: &AlertRule) -> (String, Color32) {
+fn state_text(ui: &egui::Ui, view: &MonitorView, rule: &AlertRule) -> (String, Color32) {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     if !rule.enabled {
-        return (t.alert_disabled.into(), theme::MUTED);
+        return (t.alert_disabled.into(), skin.muted);
     }
     match view.alerts.states.get(&rule.id) {
-        Some(AlertState::Normal) => (t.alert_normal.into(), theme::GOOD),
+        Some(AlertState::Normal) => (t.alert_normal.into(), skin.good),
         Some(AlertState::Pending { since }) => {
             let held = view.now.saturating_duration_since(*since).as_secs();
             let left = rule.hold_secs.saturating_sub(held).max(1);
-            ((t.alert_pending)(&span(left)), theme::WARNING)
+            ((t.alert_pending)(&span(left)), skin.warning)
         }
         Some(AlertState::Firing { since }) => {
             let held = view.now.saturating_duration_since(*since).as_secs();
-            ((t.alert_firing)(&span(held)), theme::ERROR)
+            ((t.alert_firing)(&span(held)), skin.error)
         }
-        Some(AlertState::NoData) | None => (t.alert_no_data.into(), theme::MUTED),
+        Some(AlertState::NoData) | None => (t.alert_no_data.into(), skin.muted),
     }
 }
 
@@ -220,13 +221,13 @@ impl DesktopApp {
     }
 
     pub(in crate::app) fn alerts(&mut self, ui: &mut egui::Ui, view: &MonitorView) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let rules = self.active_config.alerts.clone();
         theme::card().show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let size =
-                    |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 64.0, 34.0);
+                let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 64.0, 34.0);
                 let add = size(ui, t.alert_add);
                 if rules.len() < MAX_ALERT_RULES
                     && theme::pixel_button(
@@ -255,7 +256,7 @@ impl DesktopApp {
             });
             if rules.is_empty() {
                 ui.add_space(4.0);
-                ui.label(RichText::new(t.alert_empty).color(theme::MUTED));
+                ui.label(RichText::new(t.alert_empty).color(skin.muted));
             }
         });
         if !rules.is_empty() {
@@ -276,10 +277,9 @@ impl DesktopApp {
                     {
                         changed = Some((index, enabled));
                     }
-                    pixel::icon(ui, &pixel::ICON_BELL, 1.5, theme::INK, theme::GOLD);
-                    let size = |ui: &egui::Ui, text: &str| {
-                        vec2(label_width(ui, &[text], 14.0) + 30.0, 30.0)
-                    };
+                    pixel::icon(ui, &pixel::ICON_BELL, 1.5, skin.ink, skin.highlight.main);
+                    let size =
+                        |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 30.0, 30.0);
                     let (edit, remove) = (size(ui, t.alert_edit), size(ui, t.alert_remove));
                     let room = (ui.available_width() - edit.x - remove.x - 24.0).max(0.0);
                     let title = format!(
@@ -290,7 +290,9 @@ impl DesktopApp {
                     ui.allocate_ui(vec2(room, 30.0), |ui| {
                         ui.add(
                             egui::Label::new(
-                                RichText::new(title).size(theme::SECTION_TITLE).strong(),
+                                RichText::new(title)
+                                    .font(theme::typefaces(ui).section.clone())
+                                    .strong(),
                             )
                             .truncate(),
                         );
@@ -313,14 +315,18 @@ impl DesktopApp {
                         i18n::alert_condition(rule, unit),
                         (t.alert_now)(&format_value(current, unit))
                     ))
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
                 );
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let (state, color) = state_text(view, rule);
+                    let (state, color) = state_text(ui, view, rule);
                     pixel_dot(ui, color);
-                    ui.label(RichText::new(state).size(12.0).color(color));
+                    ui.label(
+                        RichText::new(state)
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(color),
+                    );
                 });
             });
         }
@@ -335,12 +341,12 @@ impl DesktopApp {
         }
         theme::card().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            tag(ui, Some(&pixel::ICON_CLOCK), t.alert_recent, theme::NETWORK);
+            tag(ui, Some(&pixel::ICON_CLOCK), t.alert_recent, skin.secondary);
             if view.alerts.recent.is_empty() {
                 ui.label(
                     RichText::new(t.alert_recent_empty)
-                        .size(12.0)
-                        .color(theme::MUTED),
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.muted),
                 );
             }
             for event in view.alerts.recent.iter() {
@@ -349,26 +355,35 @@ impl DesktopApp {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(
                         RichText::new(ago(view.now.saturating_duration_since(event.at).as_secs()))
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.muted),
                     );
-                    ui.label(RichText::new(title).size(12.0).strong());
-                    ui.label(RichText::new(body).size(12.0));
+                    ui.label(
+                        RichText::new(title)
+                            .font(theme::typefaces(ui).detail.clone())
+                            .strong(),
+                    );
+                    ui.label(RichText::new(body).font(theme::typefaces(ui).detail.clone()));
                 });
             }
         });
-        ui.label(RichText::new(t.alert_note).size(12.0).color(theme::MUTED));
+        ui.label(
+            RichText::new(t.alert_note)
+                .font(theme::typefaces(ui).detail.clone())
+                .color(skin.muted),
+        );
         self.alert_editor(ui.ctx(), view);
     }
 
     fn alert_editor(&mut self, ctx: &egui::Context, view: &MonitorView) {
+        let skin = theme::current(ctx);
         let Some(mut editor) = self.alerts.editor.take() else {
             return;
         };
         let t = i18n::t();
         let choices = choices(view, &self.active_config.remote_hosts);
         let editing = editor.id.is_some();
-        let modal = egui::Modal::new(egui::Id::new("alert-editor")).show(ctx, |ui| {
+        let modal = skin.fonts.modal(ctx, "alert-editor", "alerts", |ui| {
             ui.set_width(DIALOG_WIDTH);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(
@@ -377,7 +392,7 @@ impl DesktopApp {
                 } else {
                     t.alert_add_title
                 })
-                .size(16.0)
+                .font(theme::typefaces(ui).dialog())
                 .strong(),
             );
             let labels = [
@@ -387,7 +402,7 @@ impl DesktopApp {
                 t.alert_threshold,
                 t.alert_hold,
             ];
-            let width = label_width(ui, &labels, 14.0) + 8.0;
+            let width = body_width(ui, &labels) + 8.0;
             let row = |ui: &mut egui::Ui, label: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -468,13 +483,16 @@ impl DesktopApp {
                 ui.checkbox(&mut editor.enabled, t.alert_enabled);
             }
             if let Some(error) = &editor.error {
-                ui.label(RichText::new(error).size(12.0).color(theme::ERROR));
+                ui.label(
+                    RichText::new(error)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.error),
+                );
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let size =
-                    |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 40.0, 34.0);
+                let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 40.0, 34.0);
                 let (yes, no) = (size(ui, t.alert_save), size(ui, t.cancel));
                 let save = theme::pixel_button(ui, t.alert_save, None, true, yes).clicked();
                 let cancel = theme::pixel_button(ui, t.cancel, None, false, no).clicked();

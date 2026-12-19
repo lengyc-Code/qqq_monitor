@@ -45,6 +45,21 @@ impl Clip {
     }
 }
 
+/// RGB colors for the selection border and the overlay's hint and size label.
+#[derive(Clone, Copy, Debug)]
+pub struct CaptureColors {
+    pub border: [u8; 3],
+    pub background: [u8; 3],
+    pub text: [u8; 3],
+}
+
+/// Font for the native selection overlay. The optional family and font bytes are
+/// borrowed only for the call that opens the overlay.
+pub struct CaptureFont<'a> {
+    pub size: f32,
+    pub face: Option<(String, &'a [u8])>,
+}
+
 /// How a screen capture ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptureEnd {

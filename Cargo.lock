@@ -3268,6 +3268,9 @@ dependencies = [
  "pulldown-cmark",
  "qqq-domain",
  "qqq-engine",
+ "read-fonts",
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]

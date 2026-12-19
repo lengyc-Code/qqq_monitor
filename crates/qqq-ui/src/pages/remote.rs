@@ -119,18 +119,19 @@ fn new_id(hosts: &[RemoteHost]) -> String {
 }
 
 /// State of a host in words and as a color.
-fn state_text(view: &MonitorView, id: &str) -> (String, Color32) {
+fn state_text(ui: &egui::Ui, view: &MonitorView, id: &str) -> (String, Color32) {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     match view.remote.hosts.get(id).map(|s| &s.state) {
-        Some(RemoteState::Connected) => (t.remote_connected.into(), theme::GOOD),
+        Some(RemoteState::Connected) => (t.remote_connected.into(), skin.good),
         Some(RemoteState::Failed(reason)) => {
             let mut text = (t.remote_failed)(&i18n::reason(reason));
             if !needs_user(reason) {
                 text.push_str(&format!(" · {}", t.remote_retrying));
             }
-            (text, theme::ERROR)
+            (text, skin.error)
         }
-        _ => (t.remote_connecting.into(), theme::MUTED),
+        _ => (t.remote_connecting.into(), skin.muted),
     }
 }
 
@@ -237,12 +238,13 @@ impl DesktopApp {
     }
 
     fn remote_hosts(&mut self, ui: &mut egui::Ui, view: &MonitorView, hosts: &[RemoteHost]) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         theme::card().show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 for host in hosts {
-                    let (state, color) = state_text(view, &host.id);
+                    let (state, color) = state_text(ui, view, &host.id);
                     pixel_dot(ui, color).on_hover_text(&state);
                     let selected = self.remote.selected.as_ref() == Some(&host.id);
                     if theme::chip(ui, host.label(), selected)
@@ -256,7 +258,7 @@ impl DesktopApp {
                     }
                     ui.add_space(8.0);
                 }
-                let width = label_width(ui, &[t.remote_add], 14.0) + 64.0;
+                let width = body_width(ui, &[t.remote_add]) + 64.0;
                 if theme::pixel_button(
                     ui,
                     t.remote_add,
@@ -271,17 +273,18 @@ impl DesktopApp {
             });
             if hosts.is_empty() {
                 ui.add_space(4.0);
-                ui.label(RichText::new(t.remote_empty).color(theme::MUTED));
+                ui.label(RichText::new(t.remote_empty).color(skin.muted));
             }
         });
     }
 
     fn remote_connection(&mut self, ui: &mut egui::Ui, view: &MonitorView, host: &RemoteHost) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         theme::card().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal(|ui| {
-                tag(ui, Some(&pixel::ICON_REMOTE), host.label(), theme::NETWORK);
+                tag(ui, Some(&pixel::ICON_REMOTE), host.label(), skin.secondary);
                 ui.label(
                     RichText::new(format!(
                         "{}@{}:{}  ·  {}",
@@ -290,14 +293,13 @@ impl DesktopApp {
                         host.port,
                         auth_label(host.auth)
                     ))
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let size = |ui: &egui::Ui, text: &str| {
-                        vec2(label_width(ui, &[text], 14.0) + 30.0, 30.0)
-                    };
+                    let size =
+                        |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 30.0, 30.0);
                     let remove = size(ui, t.remote_remove);
                     if theme::pixel_button(ui, t.remote_remove, None, false, remove).clicked() {
                         self.remote.removing = Some(host.id.clone());
@@ -315,9 +317,16 @@ impl DesktopApp {
             });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let (state, color) = state_text(view, &host.id);
+                let (state, color) = state_text(ui, view, &host.id);
                 pixel_dot(ui, color);
-                ui.add(egui::Label::new(RichText::new(state).size(12.0).color(color)).wrap());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(state)
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(color),
+                    )
+                    .wrap(),
+                );
             });
             let state = view.remote.hosts.get(&host.id).map(|s| &s.state);
             let (warning, button, key) = match state {
@@ -329,8 +338,12 @@ impl DesktopApp {
                 }
                 _ => return,
             };
-            ui.label(RichText::new(warning).size(12.0).color(theme::WARNING));
-            let size = vec2(label_width(ui, &[button], 14.0) + 64.0, 34.0);
+            ui.label(
+                RichText::new(warning)
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.warning),
+            );
+            let size = vec2(body_width(ui, &[button]) + 64.0, 34.0);
             if theme::pixel_button(ui, button, Some(&pixel::ICON_HEART), true, size).clicked() {
                 let mut hosts = self.active_config.remote_hosts.clone();
                 if let Some(entry) = hosts.iter_mut().find(|h| h.id == host.id) {
@@ -342,6 +355,7 @@ impl DesktopApp {
     }
 
     fn remote_readings(&mut self, ui: &mut egui::Ui, view: &MonitorView, host: &str) {
+        let skin = theme::current(ui.ctx());
         let t = i18n::t();
         let id = |device: &str| remote_device(host, device);
         let (system, cpu_id, memory_id) = (id("system"), id("cpu"), id("memory"));
@@ -361,16 +375,16 @@ impl DesktopApp {
             MetricCard {
                 title: "CPU",
                 icon: &pixel::ICON_CPU,
-                tone: theme::CPU,
-                series: &[(&cpu, theme::TEAL)],
+                tone: skin.primary,
+                series: &[(&cpu, skin.primary.main)],
                 detail: cpu_detail,
                 template: RATE_TEMPLATE,
             },
             MetricCard {
                 title: t.memory,
                 icon: &pixel::ICON_MEMORY,
-                tone: theme::MEMORY,
-                series: &[(&memory, theme::PINK)],
+                tone: skin.accent,
+                series: &[(&memory, skin.accent.main)],
                 detail: (t.used_of)(
                     &format_value(view.value(&memory_id, "used"), Unit::Bytes),
                     &format_value(view.value(&memory_id, "total"), Unit::Bytes),
@@ -380,16 +394,16 @@ impl DesktopApp {
             MetricCard {
                 title: t.disk_read,
                 icon: &pixel::ICON_DISK,
-                tone: theme::DISK,
-                series: &[(&read, theme::GOLD), (&write, theme::PINK)],
+                tone: skin.highlight,
+                series: &[(&read, skin.highlight.main), (&write, skin.accent.main)],
                 detail: format!("{} {}", t.write, current(&write, Unit::BytesPerSecond)),
                 template: RATE_TEMPLATE,
             },
             MetricCard {
                 title: t.network_receive,
                 icon: &pixel::ICON_NETWORK,
-                tone: theme::NETWORK,
-                series: &[(&receive, theme::BLUE), (&send, theme::TEAL)],
+                tone: skin.secondary,
+                series: &[(&receive, skin.secondary.main), (&send, skin.primary.main)],
                 detail: format!("{} {}", t.send, current(&send, Unit::BytesPerSecond)),
                 template: RATE_TEMPLATE,
             },
@@ -412,7 +426,10 @@ impl DesktopApp {
                 t.cpu_memory_chart,
                 Unit::Percent,
                 self.range,
-                &[(&cpu, "CPU", theme::TEAL), (&memory, t.memory, theme::PINK)],
+                &[
+                    (&cpu, "CPU", skin.primary.main),
+                    (&memory, t.memory, skin.accent.main),
+                ],
                 262.0,
             )
         };
@@ -443,7 +460,7 @@ impl DesktopApp {
         theme::card().show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                tag(ui, Some(&pixel::ICON_DISK), t.physical_disk, theme::DISK);
+                tag(ui, Some(&pixel::ICON_DISK), t.physical_disk, skin.highlight);
                 device_selector(
                     ui,
                     view,
@@ -453,7 +470,7 @@ impl DesktopApp {
                     Some(host),
                 );
                 ui.add_space(12.0);
-                tag(ui, Some(&pixel::ICON_NETWORK), t.adapter, theme::NETWORK);
+                tag(ui, Some(&pixel::ICON_NETWORK), t.adapter, skin.secondary);
                 device_selector(
                     ui,
                     view,
@@ -473,7 +490,10 @@ impl DesktopApp {
                 t.disk_io,
                 Unit::BytesPerSecond,
                 self.range,
-                &[(&read, t.read, theme::GOLD), (&write, t.write, theme::PINK)],
+                &[
+                    (&read, t.read, skin.highlight.main),
+                    (&write, t.write, skin.accent.main),
+                ],
                 130.0,
             );
             history_chart(
@@ -484,8 +504,8 @@ impl DesktopApp {
                 Unit::BytesPerSecond,
                 self.range,
                 &[
-                    (&receive, t.receive, theme::BLUE),
-                    (&send, t.send, theme::TEAL),
+                    (&receive, t.receive, skin.secondary.main),
+                    (&send, t.send, skin.primary.main),
                 ],
                 130.0,
             );
@@ -510,8 +530,8 @@ impl DesktopApp {
         if volumes.is_empty() {
             ui.label(
                 RichText::new(t.volumes_waiting)
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).detail.clone())
+                    .color(skin.muted),
             );
         }
         let columns = if ui.available_width() >= 900.0 { 3 } else { 2 };
@@ -552,12 +572,13 @@ impl DesktopApp {
     }
 
     fn remote_editor(&mut self, ctx: &egui::Context, view: &MonitorView) {
+        let skin = theme::current(ctx);
         let Some(mut editor) = self.remote.editor.take() else {
             return;
         };
         let t = i18n::t();
         let editing = editor.id.is_some();
-        let modal = egui::Modal::new(egui::Id::new("remote-editor")).show(ctx, |ui| {
+        let modal = skin.fonts.modal(ctx, "remote-editor", "remote", |ui| {
             ui.set_width(DIALOG_WIDTH);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(
@@ -566,7 +587,7 @@ impl DesktopApp {
                 } else {
                     t.remote_add_title
                 })
-                .size(16.0)
+                .font(theme::typefaces(ui).dialog())
                 .strong(),
             );
             if !editing && !view.remote.presets.is_empty() {
@@ -604,7 +625,7 @@ impl DesktopApp {
                 t.remote_key_file,
                 t.remote_passphrase,
             ];
-            let width = label_width(ui, &labels, 14.0) + 8.0;
+            let width = body_width(ui, &labels) + 8.0;
             let row = |ui: &mut egui::Ui, label: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -624,7 +645,7 @@ impl DesktopApp {
                 field(ui, &mut editor.name, t.remote_name_hint, false)
             });
             row(ui, t.remote_address, &mut |ui| {
-                let port_label = label_width(ui, &[t.remote_port], 14.0);
+                let port_label = body_width(ui, &[t.remote_port]);
                 ui.add(
                     egui::TextEdit::singleline(&mut editor.address)
                         .hint_text(t.remote_address_hint)
@@ -675,24 +696,27 @@ impl DesktopApp {
                 RemoteAuthKind::Agent => {
                     ui.label(
                         RichText::new(t.remote_agent_hint)
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .font(theme::typefaces(ui).detail.clone())
+                            .color(skin.muted),
                     );
                 }
             }
             ui.label(
                 RichText::new(t.remote_secret_note)
-                    .size(11.0)
-                    .color(theme::MUTED),
+                    .font(theme::typefaces(ui).small.clone())
+                    .color(skin.muted),
             );
             if let Some(error) = &editor.error {
-                ui.label(RichText::new(error).size(12.0).color(theme::ERROR));
+                ui.label(
+                    RichText::new(error)
+                        .font(theme::typefaces(ui).detail.clone())
+                        .color(skin.error),
+                );
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let size =
-                    |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 40.0, 34.0);
+                let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 40.0, 34.0);
                 let (yes, no) = (size(ui, t.remote_save), size(ui, t.cancel));
                 let save = theme::pixel_button(ui, t.remote_save, None, true, yes).clicked();
                 let cancel = theme::pixel_button(ui, t.cancel, None, false, no).clicked();
@@ -733,6 +757,7 @@ impl DesktopApp {
     }
 
     fn remote_removal(&mut self, ctx: &egui::Context) {
+        let skin = theme::current(ctx);
         let Some(id) = self.remote.removing.clone() else {
             return;
         };
@@ -747,20 +772,19 @@ impl DesktopApp {
             return;
         };
         let t = i18n::t();
-        let modal = egui::Modal::new(egui::Id::new("remote-remove")).show(ctx, |ui| {
+        let modal = skin.fonts.modal(ctx, "remote-remove", "remote", |ui| {
             ui.set_width(380.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(
                 RichText::new((t.remote_remove_confirm)(host.label()))
-                    .size(15.0)
+                    .font(theme::typefaces(ui).dialog())
                     .strong(),
             );
-            ui.label(RichText::new(t.remote_remove_warning).color(theme::MUTED));
+            ui.label(RichText::new(t.remote_remove_warning).color(skin.muted));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let size =
-                    |ui: &egui::Ui, text: &str| vec2(label_width(ui, &[text], 14.0) + 40.0, 34.0);
+                let size = |ui: &egui::Ui, text: &str| vec2(body_width(ui, &[text]) + 40.0, 34.0);
                 let (yes, no) = (size(ui, t.remote_remove), size(ui, t.cancel));
                 let remove = theme::pixel_button(ui, t.remote_remove, None, true, yes).clicked();
                 let cancel = theme::pixel_button(ui, t.cancel, None, false, no).clicked();
@@ -791,6 +815,7 @@ impl DesktopApp {
 
 /// What the host is: system, processor, memory, uptime and load.
 fn remote_profile(ui: &mut egui::Ui, view: &MonitorView, host: &str, min_height: f32) {
+    let skin = theme::current(ui.ctx());
     let t = i18n::t();
     let device = |id: &str| view.devices.get(&remote_device(host, id));
     let system = device("system");
@@ -816,7 +841,7 @@ fn remote_profile(ui: &mut egui::Ui, view: &MonitorView, host: &str, min_height:
     let rows = [
         (
             &pixel::ICON_REMOTE,
-            theme::NETWORK,
+            skin.secondary,
             t.remote_hostname,
             system
                 .map(|d| d.name.clone())
@@ -825,20 +850,20 @@ fn remote_profile(ui: &mut egui::Ui, view: &MonitorView, host: &str, min_height:
         ),
         (
             &pixel::ICON_STAR,
-            theme::ACCENT,
+            skin.accent,
             label("os"),
             text(system, "os"),
         ),
         (
             &pixel::ICON_GEAR,
-            theme::ACCENT,
+            skin.accent,
             label("kernel"),
             // The short architecture first, so a long kernel release truncates instead.
             [text(system, "architecture"), text(system, "kernel")].join(" · "),
         ),
         (
             &pixel::ICON_CPU,
-            theme::CPU,
+            skin.primary,
             t.processor,
             cpu.map(|d| d.name.clone())
                 .filter(|n| !n.is_empty())
@@ -846,26 +871,26 @@ fn remote_profile(ui: &mut egui::Ui, view: &MonitorView, host: &str, min_height:
         ),
         (
             &pixel::ICON_STAR,
-            theme::CPU,
+            skin.primary,
             t.logical_cores,
             text(cpu, "logical_cores"),
         ),
         (
             &pixel::ICON_MEMORY,
-            theme::MEMORY,
+            skin.accent,
             t.total_memory,
             value("memory", "total", Unit::Bytes),
         ),
-        (&pixel::ICON_MEMORY, theme::MEMORY, t.remote_swap, swap),
+        (&pixel::ICON_MEMORY, skin.accent, t.remote_swap, swap),
         (
             &pixel::ICON_CLOCK,
-            theme::ACCENT,
+            skin.accent,
             t.uptime,
             value("system", "uptime", Unit::Seconds),
         ),
         (
             &pixel::ICON_HEART,
-            theme::ACCENT,
+            skin.accent,
             t.remote_load,
             // Load averages read best with two decimals, like `uptime` prints them.
             ["load1", "load5", "load15"]
@@ -878,15 +903,10 @@ fn remote_profile(ui: &mut egui::Ui, view: &MonitorView, host: &str, min_height:
     ];
     theme::card().min_height(min_height).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
-        tag(
-            ui,
-            Some(&pixel::ICON_HEART),
-            t.device_profile,
-            theme::ACCENT,
-        );
+        tag(ui, Some(&pixel::ICON_HEART), t.device_profile, skin.accent);
         ui.add_space(4.0);
         let labels = rows.each_ref().map(|row| row.2);
-        let width = label_width(ui, &labels, 12.0) + 12.0;
+        let width = label_width(ui, &labels, theme::typefaces(ui).detail.clone()) + 12.0;
         for (icon, tone, label, value) in &rows {
             info_row(ui, icon, *tone, label, width, value);
         }
