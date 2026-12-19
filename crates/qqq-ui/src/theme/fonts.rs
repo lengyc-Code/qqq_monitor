@@ -4,8 +4,12 @@ use crate::{Page, pixel};
 use eframe::egui::{
     self, Color32, FontData, FontDefinitions, FontFamily, FontId, TextStyle, Ui, vec2,
 };
-use read_fonts::{FontRef, TableProvider};
 use serde::Deserialize;
+use skrifa::{
+    FontRef, MetadataProvider,
+    outline::OutlineGlyphFormat,
+    raw::{ReadError, TableProvider, types::NameId},
+};
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 #[derive(Default, Deserialize)]
@@ -132,7 +136,7 @@ impl Fonts {
             let family = names
                 .name_record()
                 .iter()
-                .filter(|r| r.is_unicode() && r.name_id() == read_fonts::types::NameId::FAMILY_NAME)
+                .filter(|r| r.is_unicode() && r.name_id() == NameId::FAMILY_NAME)
                 .min_by_key(|r| r.language_id() != 0x0409)?
                 .string(names.string_data())
                 .ok()?
@@ -241,6 +245,44 @@ struct FontFiles<'a> {
     total: usize,
 }
 
+/// The renderer looks up characters before drawing their outlines. A truncated
+/// font with an intact character map can thus hide the fallback font entirely.
+fn validate_font(bytes: &[u8]) -> Result<(), ReadError> {
+    let face = FontRef::new(bytes)?;
+    for table in face.table_directory().table_records() {
+        if u64::from(table.offset()) + u64::from(table.length()) > bytes.len() as u64 {
+            return Err(ReadError::OutOfBounds);
+        }
+    }
+    let glyphs = usize::from(face.maxp()?.num_glyphs());
+    let metrics = face.hmtx()?;
+    let widths = metrics.h_metrics().len();
+    if widths == 0 || widths > glyphs || widths + metrics.left_side_bearings().len() < glyphs {
+        return Err(ReadError::MalformedData("incomplete horizontal metrics"));
+    }
+    if face.head()?.units_per_em() == 0 || !face.charmap().has_map() {
+        return Err(ReadError::MalformedData(
+            "invalid font scale or character map",
+        ));
+    }
+    // Use the same TrueType/CFF/CFF2 outline reader as egui.
+    let format = face
+        .outline_glyphs()
+        .format()
+        .ok_or(ReadError::MalformedData("missing glyph outlines"))?;
+    if format == OutlineGlyphFormat::Glyf {
+        let offsets = face.loca(None)?;
+        let end = offsets.get_raw(glyphs).ok_or(ReadError::OutOfBounds)?;
+        if end == 0
+            || end as usize > face.glyf()?.offset_data().len()
+            || !offsets.all_offsets_are_ascending()
+        {
+            return Err(ReadError::MalformedData("invalid glyph offsets"));
+        }
+    }
+    Ok(())
+}
+
 impl FontFiles<'_> {
     fn load(&mut self, file: &str) -> Result<FontFamily, String> {
         let name = format!("pack/{file}");
@@ -254,15 +296,7 @@ impl FontFiles<'_> {
             if self.total > 64 * 1024 * 1024 {
                 return Err("maximum 64 MiB of fonts per theme".into());
             }
-            let check = || -> Result<(), read_fonts::ReadError> {
-                let face = FontRef::new(&bytes)?;
-                face.head()?;
-                face.cmap()?;
-                face.maxp()?;
-                face.hhea()?;
-                Ok(())
-            };
-            check().map_err(|err| format!("fonts/{file}: {err}"))?;
+            validate_font(&bytes).map_err(|err| format!("fonts/{file}: {err}"))?;
             self.data
                 .insert(name.clone(), Arc::new(FontData::from_owned(bytes)));
         }

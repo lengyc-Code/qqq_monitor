@@ -1,5 +1,5 @@
 use crate::tray;
-use qqq_domain::{CollectorError, DesktopEvent, Reason};
+use qqq_domain::{CollectorError, DesktopEvent, MonitorGeometry, Reason};
 use std::{cell::RefCell, collections::BTreeMap, mem::size_of, ptr};
 use windows::{
     Win32::{
@@ -22,6 +22,7 @@ use windows::{
             Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
         },
         UI::{
+            HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
             Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
             WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL},
@@ -497,22 +498,31 @@ pub(crate) fn point(at: [f32; 2]) -> POINT {
     }
 }
 
-/// Bounds and work area of the monitor nearest to a point, as `[left, top, right, bottom]`
-/// in physical pixels of the virtual screen.
-pub fn monitor_at(at: [f32; 2]) -> Option<([f32; 4], [f32; 4])> {
+/// Bounds, work area and display scale of the monitor nearest a physical pixel.
+pub fn monitor_at(at: [f32; 2]) -> Option<MonitorGeometry> {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: the point is passed by value and `info` is a writable MONITORINFO with its size set.
-    unsafe {
+    let (mut x, mut y) = (0, 0);
+    // SAFETY: the monitor is queried synchronously. The initialized MONITORINFO
+    // and both DPI outputs are writable for the duration of each call.
+    let scale_factor = unsafe {
         let monitor = MonitorFromPoint(point(at), MONITOR_DEFAULTTONEAREST);
         if monitor.is_invalid() || !GetMonitorInfoW(monitor, &mut info).as_bool() {
             return None;
         }
-    }
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y)
+            .ok()
+            .filter(|_| x > 0)
+            .map(|_| x as f32 / 96.0)
+    };
     let edges = |r: RECT| [r.left as f32, r.top as f32, r.right as f32, r.bottom as f32];
-    Some((edges(info.rcMonitor), edges(info.rcWork)))
+    Some(MonitorGeometry {
+        bounds: edges(info.rcMonitor),
+        work: edges(info.rcWork),
+        scale_factor,
+    })
 }
 
 /// Whether a physical-pixel point lies on any monitor.

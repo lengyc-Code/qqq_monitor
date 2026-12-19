@@ -3,12 +3,9 @@
 //! physical pixels of the virtual screen. The functions act on the GUI thread.
 
 use qqq_domain::{
-    CaptureColors, CaptureFont, Clip, CommandSound, DesktopEvent, Hotkey, Reason, ShellSession,
-    Shortcut,
+    CaptureColors, CaptureFont, Clip, CommandSound, DesktopEvent, Hotkey, MonitorGeometry, Reason,
+    ShellSession, Shortcut,
 };
-
-/// Rectangle edges as `[left, top, right, bottom]`.
-pub type Edges = [f32; 4];
 
 /// Starts a PowerShell session with a script, a window title, whether it shows a window, and
 /// a working directory, empty for the user's profile folder.
@@ -34,8 +31,8 @@ pub struct Desktop {
 /// Monitors, the pointer and the windows of other applications, for docking.
 #[derive(Clone, Copy)]
 pub struct Display {
-    /// Bounds and work area of the monitor nearest to a point.
-    pub monitor_at: fn([f32; 2]) -> Option<(Edges, Edges)>,
+    /// Bounds, work area and scale of the monitor nearest to a point.
+    pub monitor_at: fn([f32; 2]) -> Option<MonitorGeometry>,
     /// Whether a point lies on any monitor.
     pub covers: fn([f32; 2]) -> bool,
     /// Whether a mouse button is held, including while the system moves the window.

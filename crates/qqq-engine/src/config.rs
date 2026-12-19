@@ -18,6 +18,31 @@ pub enum DockEdge {
     Right,
 }
 
+/// Virtual desktop coordinates in points, with the scale that maps them to
+/// physical pixels. A two-coordinate entry uses the window's initial scale.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct WindowPosition {
+    pub x: f32,
+    pub y: f32,
+    #[serde(default)]
+    pub pixels_per_point: Option<f32>,
+}
+
+impl WindowPosition {
+    pub fn new(x: f32, y: f32, pixels_per_point: f32) -> Self {
+        Self {
+            x,
+            y,
+            pixels_per_point: Some(pixels_per_point),
+        }
+    }
+
+    fn valid(&self) -> bool {
+        let scale = self.pixels_per_point.unwrap_or(1.0);
+        scale > 0.0 && (self.x * scale).is_finite() && (self.y * scale).is_finite()
+    }
+}
+
 /// Folder name of the default theme pack.
 pub const DEFAULT_THEME: &str = "mint";
 
@@ -278,7 +303,7 @@ pub struct AppConfig {
     pub animations: bool,
     pub selected_network: Option<String>,
     pub window_size: [f32; 2],
-    pub window_position: Option<[f32; 2]>,
+    pub window_position: Option<WindowPosition>,
     /// Dock a window dragged against the top, left or right screen edge.
     pub edge_docking: bool,
     /// Hide a minimized window in the notification area.
@@ -289,7 +314,7 @@ pub struct AppConfig {
     pub dock: Option<DockEdge>,
     /// Last upper-left corner of the mini bar on each edge, in points.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub dock_positions: BTreeMap<DockEdge, [f32; 2]>,
+    pub dock_positions: BTreeMap<DockEdge, WindowPosition>,
     /// Transparency percentages for the mini bar. Unset values follow the current theme.
     pub dock_background_transparency: Option<u8>,
     pub dock_border_transparency: Option<u8>,
@@ -397,11 +422,14 @@ impl AppConfig {
         {
             return Err(Notice::InvalidWindowSize);
         }
-        if [self.window_position, self.note_position]
+        if self
+            .window_position
             .iter()
-            .flatten()
             .chain(self.dock_positions.values())
-            .any(|p| !p.iter().all(|v| v.is_finite()))
+            .any(|p| !p.valid())
+            || self
+                .note_position
+                .is_some_and(|p| !p.into_iter().all(f32::is_finite))
         {
             return Err(Notice::InvalidWindowPosition);
         }
@@ -546,19 +574,19 @@ impl ConfigStore {
                     field!(animations, bool);
                     field!(selected_network, Option<String>);
                     field!(window_size, [f32; 2]);
-                    field!(window_position, Option<[f32; 2]>);
+                    field!(window_position, Option<WindowPosition>);
                     field!(edge_docking, bool);
                     field!(minimize_to_tray, bool);
                     field!(autostart_to_tray, bool);
                     field!(dock, Option<DockEdge>);
-                    field!(dock_positions, BTreeMap<DockEdge, [f32; 2]>);
+                    field!(dock_positions, BTreeMap<DockEdge, WindowPosition>);
                     // A single saved position belongs to the edge active at shutdown.
                     if let Some(edge) = config.dock
                         && let Some(position) = table.get("dock_position")
                         && !config.dock_positions.contains_key(&edge)
                     {
-                        match position.clone().try_into::<[f32; 2]>() {
-                            Ok(at) if at.into_iter().all(f32::is_finite) => {
+                        match position.clone().try_into::<WindowPosition>() {
+                            Ok(at) if at.valid() => {
                                 config.dock_positions.insert(edge, at);
                             }
                             Ok(_) => warning = Some(Notice::InvalidWindowPosition),

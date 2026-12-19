@@ -165,7 +165,7 @@ fn in_flight_limit_is_explicit_and_shutdown_flushes_accepted_save() {
         minimize_to_tray: false,
         autostart_to_tray: false,
         dock: Some(DockEdge::Left),
-        dock_positions: [(DockEdge::Left, [12.0, 240.0])].into(),
+        dock_positions: [(DockEdge::Left, WindowPosition::new(12.0, 240.0, 1.5))].into(),
         ..Default::default()
     };
     client
@@ -218,21 +218,25 @@ fn dock_positions_survive_expanding_and_restarting() {
     let scratch = Scratch::new();
     fs::write(
         scratch.config(),
-        "dock = 'right'\ndock_position = [1868.0, 225.5]\n",
+        "dock = 'right'\ndock_position = [1868.0, 225.5]\n\
+         window_position = [60.0, 20.0]\n[dock_positions]\nleft = [-1920.0, 160.0]\n",
     )
     .unwrap();
     let mut loaded = ConfigStore::load(scratch.config());
     assert!(loaded.warning.is_none());
+    let right = loaded.config.dock_positions[&DockEdge::Right];
     assert_eq!(
-        loaded.config.dock_positions[&DockEdge::Right],
-        [1868.0, 225.5]
+        (right.x, right.y, right.pixels_per_point),
+        (1868.0, 225.5, None)
     );
+    assert_eq!(loaded.config.dock_positions[&DockEdge::Left].x, -1920.0);
+    assert_eq!(loaded.config.window_position.unwrap().x, 60.0);
 
     loaded.config.dock = None;
     loaded
         .config
         .dock_positions
-        .insert(DockEdge::Top, [-1120.0, 0.0]);
+        .insert(DockEdge::Top, WindowPosition::new(1320.0, 0.0, 1.5));
     loaded.store.save(&loaded.config, false).unwrap();
     let reopened = ConfigStore::load(scratch.config());
     assert!(reopened.warning.is_none());
@@ -253,15 +257,15 @@ fn every_setting_round_trips() {
         animations: false,
         selected_network: Some("{6b2a1f04-0000-4000-8000-000000000001}".into()),
         window_size: [1024.0, 700.0],
-        window_position: Some([40.0, 60.0]),
+        window_position: Some(WindowPosition::new(40.0, 60.0, 1.25)),
         edge_docking: false,
         minimize_to_tray: false,
         autostart_to_tray: false,
         dock: Some(DockEdge::Right),
         dock_positions: [
-            (DockEdge::Top, [234.5, 0.0]),
-            (DockEdge::Left, [-1920.0, 120.0]),
-            (DockEdge::Right, [1800.0, 385.0]),
+            (DockEdge::Top, WindowPosition::new(234.5, 0.0, 1.5)),
+            (DockEdge::Left, WindowPosition::new(-1920.0, 120.0, 1.0)),
+            (DockEdge::Right, WindowPosition::new(1800.0, 385.0, 2.0)),
         ]
         .into(),
         dock_background_transparency: Some(100),

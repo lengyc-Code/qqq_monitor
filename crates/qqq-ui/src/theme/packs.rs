@@ -640,7 +640,14 @@ side = "bar"
         .textures_delta
         .clear();
 
-        fs::write(&font, b"partial").unwrap();
+        // A copy interrupted after Noto's character map still looks like a font
+        // to a header-only reader, but has no complete outlines or widths.
+        fs::File::options()
+            .write(true)
+            .open(&font)
+            .unwrap()
+            .set_len(1024 * 1024)
+            .unwrap();
         refresh(&mut packs, &ctx);
         assert!(Arc::ptr_eq(&custom, packs.resolve("ocean")));
         assert!(packs.errors()[0].contains("标题.otf"));

@@ -672,7 +672,7 @@ pub fn builder(
     let position = config.note_position.map(egui::Pos2::from).or_else(|| {
         let ppp = ctx.pixels_per_point();
         let center = ctx.input(|i| i.viewport().outer_rect)?.center() * ppp;
-        let (_, work) = (desktop.display.monitor_at)([center.x, center.y])?;
+        let work = (desktop.display.monitor_at)([center.x, center.y])?.work;
         Some(pos2(
             work[2] / ppp - size.x - MARGIN,
             work[1] / ppp + MARGIN,

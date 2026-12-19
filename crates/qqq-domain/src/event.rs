@@ -3,6 +3,15 @@
 
 use crate::{CaptureEnd, Clip, Reason};
 
+/// Monitor rectangles in physical desktop pixels (left, top, right, bottom),
+/// with the display's native scale before any application zoom.
+#[derive(Clone, Copy, Debug)]
+pub struct MonitorGeometry {
+    pub bounds: [f32; 4],
+    pub work: [f32; 4],
+    pub scale_factor: Option<f32>,
+}
+
 /// Something the desktop reports to the GUI, in the order it happened.
 #[derive(Debug)]
 pub enum DesktopEvent {
