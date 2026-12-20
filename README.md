@@ -123,7 +123,7 @@ Choose a theme or switch between English, Simplified Chinese and Japanese in **S
 | [Luna Night](themes/luna/theme.toml) | Deep blue backgrounds, cyan and violet charts, arc gauges |
 | [Momo Bloom](themes/momo/theme.toml) | Cream panels, flowers and horizontal gauges |
 
-The sidebar mascot [changes expression](docs/images/mascot-moods.png) with system load and collection status. The title bar, taskbar and tray follow the theme. File Explorer shows the green pulse icon for the executable. Follow the [theme guide](themes/README.md) to customize a pack, then select **Reload** to preview it.
+The sidebar mascot [changes expression](docs/images/mascot-moods.png) with system load and collection status. The title bar, taskbar and tray follow the theme. In File Explorer, the executable’s icon shows MINT winking above a pink waveform. Follow the [theme guide](themes/README.md) to customize a pack, then select **Reload** to preview it.
 
 In **Settings**, **Frames**, **Alerts** and **Tools**, click a switch or its label, drag the thumb, or focus it with `Tab` and press the space bar. A check mark means on, a dash means off and a lock means the option is unavailable.
 

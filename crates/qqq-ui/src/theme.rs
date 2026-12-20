@@ -155,15 +155,18 @@ impl Theme {
 
     pub fn brand(&self, ui: &mut egui::Ui) {
         let title = &self.title;
-        let logo = pixel::unit(ui.ctx(), 1.5);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
+            let logo_size = title.motif_size.map_or_else(
+                || 9.0 * pixel::unit(ui.ctx(), 1.5),
+                |size| pixel::unit(ui.ctx(), f32::from(size)),
+            );
             let reserved = if title.show_motif {
-                9.0 * logo + 8.0
+                logo_size + ui.spacing().item_spacing.x
             } else {
                 0.0
             };
-            self.brand_line(
+            let text_center = self.brand_line(
                 ui,
                 &title.text,
                 title.size,
@@ -173,11 +176,15 @@ impl Theme {
             );
             if title.show_motif {
                 let (rect, _) =
-                    ui.allocate_exact_size(egui::Vec2::splat(9.0 * logo), egui::Sense::hover());
+                    ui.allocate_exact_size(egui::Vec2::splat(logo_size), egui::Sense::hover());
+                let mut origin = rect.min;
+                if title.motif_size.is_some() {
+                    origin.y = text_center - logo_size * 0.5;
+                }
                 self.icons["logo"].paint(
                     ui.painter(),
-                    pixel::snap(ui.ctx(), rect.min),
-                    logo,
+                    pixel::snap(ui.ctx(), origin),
+                    logo_size / 9.0,
                     self.highlight.main,
                     self.highlight.soft,
                 );
@@ -220,6 +227,7 @@ impl Theme {
         }
     }
 
+    /// Returns the vertical center of the visible letters, excluding line spacing and shadow.
     fn brand_line(
         &self,
         ui: &mut egui::Ui,
@@ -228,7 +236,7 @@ impl Theme {
         color: Color32,
         shadow: bool,
         width: f32,
-    ) {
+    ) -> f32 {
         let shade = self.title.shadow_color.map_or(self.accent.main, |c| c.0);
         if self.title.font == "pixel" && pixel::supports(text) {
             let ppp = ui.ctx().pixels_per_point();
@@ -240,8 +248,9 @@ impl Theme {
                 } else {
                     pixel::Effect::Plain
                 };
-                pixel::label(ui, text, unit, color, effect);
-                return;
+                let label = pixel::label(ui, text, unit, color, effect);
+                let drop = if shadow { unit } else { 0.0 };
+                return label.rect.center().y - drop * 0.5;
             }
         }
         let family = self.fonts.title.clone();
@@ -267,8 +276,14 @@ impl Theme {
                 shade,
             );
         }
+        let center = if galley.mesh_bounds.is_positive() {
+            rect.top() + galley.mesh_bounds.center().y
+        } else {
+            rect.center().y
+        };
         ui.painter().galley(rect.min, galley, color);
         response.on_hover_text(text);
+        center
     }
 
     /// The pixel motifs and the mascot band each use one repeating texture per preset.

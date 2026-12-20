@@ -70,6 +70,7 @@ tagline = "E.T.D  /  CH. 06"
 window = "Elyms Calling · QQQ Monitor"
 font = "Barlow-SemiBold.ttf"
 size = 34
+motif_size = 24
 subtitle_size = 14
 color = "#174EB8"
 subtitle_color = "#455977"
@@ -99,18 +100,8 @@ value_size = 30
 value_size = 25
 
 [icons]
-# 发夹上的光标、信号格和消息气泡
-logo = [
-  ".#.......",
-  ".##......",
-  ".#o#.....",
-  ".#oo#....",
-  ".#ooo#...",
-  ".#o####..",
-  ".##.#o#..",
-  ".#...#o#.",
-  "......#..",
-]
+# 粉紫色发卡、信号格和消息气泡
+logo = "hairclip.png"
 tagline = [
   ".......oo",
   ".......oo",

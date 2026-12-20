@@ -111,6 +111,7 @@ pub struct Title {
     pub size: u8,
     pub subtitle_size: u8,
     pub show_motif: bool,
+    pub motif_size: Option<u8>,
     pub shadow: bool,
     pub color: Option<Rgb>,
     pub subtitle_color: Option<Rgb>,
@@ -128,6 +129,7 @@ impl Default for Title {
             size: 28,
             subtitle_size: 14,
             show_motif: true,
+            motif_size: None,
             shadow: true,
             color: None,
             subtitle_color: None,
@@ -155,10 +157,11 @@ impl Title {
             }
         }
         for (key, size, min, max) in [
-            ("title.size", self.size, 12, 36),
-            ("title.subtitle_size", self.subtitle_size, 10, 20),
+            ("title.size", Some(self.size), 12, 36),
+            ("title.subtitle_size", Some(self.subtitle_size), 10, 20),
+            ("title.motif_size", self.motif_size, 9, 36),
         ] {
-            if !(min..=max).contains(&size) {
+            if size.is_some_and(|size| !(min..=max).contains(&size)) {
                 return Err(format!("{key}: {min}..{max}"));
             }
         }
