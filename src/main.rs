@@ -182,6 +182,7 @@ fn run() -> Result<(), String> {
     let desktop = Desktop {
         display: Display {
             monitor_at: qqq_platform_windows::monitor_at,
+            cursor_position: qqq_platform_windows::cursor_position,
             covers: qqq_platform_windows::covers_point,
             button_held: qqq_platform_windows::mouse_button_held,
             fullscreen_at: qqq_platform_windows::fullscreen_at,

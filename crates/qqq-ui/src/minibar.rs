@@ -5,7 +5,7 @@
 //! expand button restores the full window.
 
 use crate::{
-    i18n, pixel,
+    dock, i18n, pixel,
     theme::{self, BarStyle, SideStyle},
 };
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Vec2, pos2, vec2};
@@ -158,7 +158,7 @@ fn backdrop(
     }
 }
 
-/// Draw the bar into the whole window. Returns true when the full window should come back.
+/// Draw the whole bar, returning its drag surface and any request to expand.
 pub fn show(
     ui: &mut egui::Ui,
     skin: &theme::Theme,
@@ -166,21 +166,14 @@ pub fn show(
     edge: DockEdge,
     gpu: &str,
     config: &AppConfig,
-) -> bool {
-    let mut restore = false;
+) -> (egui::Response, bool) {
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
             let ctx = ui.ctx().clone();
             let rect = ui.max_rect();
             let gauges = gauges(skin, view, gpu, config.frame_monitoring);
-            let response = ui
-                .interact(rect, ui.id().with("dock-bar"), Sense::click_and_drag())
-                .on_hover_cursor(egui::CursorIcon::Grab);
-            if response.drag_started_by(egui::PointerButton::Primary) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-            }
-            restore |= response.double_clicked();
+            let response = ui.interact(rect, ui.id().with("dock-bar"), Sense::click_and_drag());
             let summary = gauges
                 .iter()
                 .map(|g| format!("{} {}", g.label, g.text()))
@@ -198,20 +191,29 @@ pub fn show(
             );
             let mut shapes = Vec::new();
             let inner = rect.shrink(pixel::unit(&ctx, 2.0));
+            // The cells share any extra length. Size their contents by the tighter
+            // dimension so a wide, short side bar still has room for every dial.
+            let scale = (rect.size() / dock::bar_size(edge, config.frame_monitoring))
+                .min_elem()
+                .min(*qqq_engine::DOCK_SCALE.end());
             let button = match edge {
-                DockEdge::Top => horizontal(ui, &mut shapes, inner, &gauges, skin),
-                DockEdge::Left | DockEdge::Right => vertical(ui, &mut shapes, inner, &gauges, skin),
+                DockEdge::Top => horizontal(ui, &mut shapes, inner, &gauges, skin, scale),
+                DockEdge::Left | DockEdge::Right => {
+                    vertical(ui, &mut shapes, inner, &gauges, skin, scale)
+                }
             };
             ui.painter().extend(shapes);
-            restore |= ui
+            let expand = ui
                 .scope_builder(egui::UiBuilder::new().max_rect(button), |ui| {
                     let label = i18n::t().restore_window;
                     theme::expand_button(ui, label, button.size())
                 })
                 .inner
                 .clicked();
-        });
-    restore
+            let restore = expand || response.double_clicked();
+            (response, restore)
+        })
+        .inner
 }
 
 /// Show the live CPU cell over a checkerboard in the settings page.
@@ -239,11 +241,12 @@ pub fn preview(ui: &mut egui::Ui, view: &MonitorView, background: Option<u8>, bo
         bar.shrink(pixel::unit(ui.ctx(), 2.0)),
         &cpu_gauge(&skin, view),
         &skin,
+        1.0,
     );
     ui.painter().extend(shapes);
 }
 
-/// One row: grip, the gauges with icon, label, value and level strip, then the
+/// Grip, the gauges with icon, label, value and level strip, then the
 /// expand button. Returns the button's rect.
 fn horizontal(
     ui: &egui::Ui,
@@ -251,16 +254,20 @@ fn horizontal(
     inner: Rect,
     gauges: &[Gauge],
     skin: &theme::Theme,
+    scale: f32,
 ) -> Rect {
     let ctx = ui.ctx();
-    let grip = Rect::from_min_size(inner.min, vec2(16.0, inner.height()));
+    let grip = Rect::from_min_size(inner.min, vec2(16.0 * scale, inner.height()));
     let edge = skin.dock.separator.map_or(skin.rail_edge, |c| c.0);
-    grip_dots(ctx, shapes, grip.center(), [2, 4], edge);
+    grip_dots(ctx, shapes, grip.center(), [2, 4], edge, scale);
     let button = Rect::from_center_size(
-        pos2(inner.right() - 16.0, inner.center().y),
-        vec2(26.0, 24.0),
+        pos2(
+            inner.right() - 13.0 * scale - (3.0 * scale).max(3.0),
+            inner.center().y,
+        ),
+        vec2(26.0, 24.0) * scale,
     );
-    let cells = Rect::from_x_y_ranges(grip.right()..=button.left() - 4.0, inner.y_range());
+    let cells = Rect::from_x_y_ranges(grip.right()..=button.left() - 4.0 * scale, inner.y_range());
     let width = cells.width() / gauges.len() as f32;
     for (index, gauge) in gauges.iter().enumerate() {
         let cell = Rect::from_min_size(
@@ -272,12 +279,12 @@ fn horizontal(
                 ctx,
                 shapes,
                 cell.left(),
-                cell.y_range().shrink(6.0),
+                cell.y_range().shrink(6.0 * scale),
                 true,
                 edge,
             );
         }
-        horizontal_gauge(ui, shapes, cell, gauge, skin);
+        horizontal_gauge(ui, shapes, cell, gauge, skin, scale);
     }
     button
 }
@@ -288,28 +295,50 @@ fn horizontal_gauge(
     cell: Rect,
     gauge: &Gauge,
     skin: &theme::Theme,
+    scale: f32,
 ) {
     let ctx = ui.ctx();
-    let thickness = skin
-        .dock
-        .thickness
-        .map_or_else(|| pixel::unit(ctx, 2.0) * 1.5, f32::from);
-    let row = cell.top() + 12.0 - (thickness - 3.0).max(0.0) * 0.5;
-    let x = icon_label(ui, shapes, pos2(cell.left() + 8.0, row), gauge, skin);
-    let text = gauge.text();
-    let font = &skin.fonts.named("dock").value;
-    let bounds = vec2((cell.right() - x - 10.0).max(1.0), 16.0);
-    let (ink, shadow) = value_colors(gauge, skin);
-    let line = font.layout(ui, &text, "", font.font.size * (2.0 / 3.0), bounds, ink);
-    let size = line.size();
-    let at = pos2(
-        (cell.right() - 8.0 - size.x).max(x + 4.0),
-        row - size.y * 0.5,
+    let stacked = cell.height() >= 50.0 * scale;
+    let scale = if stacked {
+        (cell.height() / 50.0).min(cell.width() / 80.0)
+    } else {
+        scale
+    };
+    let thickness = f32::from(skin.dock.thickness.unwrap_or(3)) * scale;
+    let padding = 8.0 * scale;
+    let middle = cell.center().y - (thickness + 3.0 * scale) * 0.5;
+    let offset = if stacked { 10.0 * scale } else { 0.0 };
+    let label = pos2(
+        if stacked {
+            cell.center().x
+        } else {
+            cell.left() + padding
+        },
+        middle - offset,
     );
+    let right = icon_label(ui, shapes, label, gauge, skin, scale, stacked);
+    let left = if stacked {
+        cell.left() + padding
+    } else {
+        right + 4.0 * scale
+    };
+    let text = gauge.text();
+    let bounds = vec2((cell.right() - padding - left).max(1.0), 16.0 * scale);
+    let (line, ink, shadow) = value_layout(ui, skin, gauge, &text, true, scale, bounds);
+    let size = line.size();
+    let x = if stacked {
+        cell.center().x - size.x * 0.5
+    } else {
+        cell.right() - padding - size.x
+    };
+    let at = pos2(x.max(left), middle + offset - size.y * 0.5);
     line.paint(shapes, pixel::snap(ctx, at), ink, shadow);
     let strip = Rect::from_min_max(
-        pos2(cell.left() + 8.0, cell.bottom() - 4.0 - thickness),
-        pos2(cell.right() - 8.0, cell.bottom() - 4.0),
+        pos2(
+            cell.left() + padding,
+            cell.bottom() - 4.0 * scale - thickness,
+        ),
+        pos2(cell.right() - padding, cell.bottom() - 4.0 * scale),
     );
     level_strip(ctx, shapes, strip, gauge, skin);
 }
@@ -321,31 +350,52 @@ fn vertical(
     inner: Rect,
     gauges: &[Gauge],
     skin: &theme::Theme,
+    scale: f32,
 ) -> Rect {
     let ctx = ui.ctx();
-    let grip = Rect::from_min_size(inner.min, vec2(inner.width(), 14.0));
+    let grip = Rect::from_min_size(inner.min, vec2(inner.width(), 14.0 * scale));
     let edge = skin.dock.separator.map_or(skin.rail_edge, |c| c.0);
-    grip_dots(ctx, shapes, grip.center(), [4, 2], edge);
-    let footer = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 32.0), inner.max);
-    let button = Rect::from_center_size(footer.center(), vec2(26.0, 24.0));
+    grip_dots(ctx, shapes, grip.center(), [4, 2], edge, scale);
+    let footer = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 32.0 * scale), inner.max);
+    let button = Rect::from_center_size(footer.center(), vec2(26.0, 24.0) * scale);
     for y in [grip.bottom(), footer.top()] {
-        separator(ctx, shapes, y, inner.x_range().shrink(6.0), false, edge);
+        separator(
+            ctx,
+            shapes,
+            y,
+            inner.x_range().shrink(6.0 * scale),
+            false,
+            edge,
+        );
     }
     let cells = Rect::from_x_y_ranges(inner.x_range(), grip.bottom()..=footer.top());
     let height = cells.height() / gauges.len() as f32;
-    let radius = inner.width() / 2.0 - 2.0;
-    let thickness = skin.dock.thickness.unwrap_or(4) as f32;
+    let radius = (inner.width() * 0.5 - 2.0 * scale).min(height * 0.415);
+    let thickness = f32::from(skin.dock.thickness.unwrap_or(4)) * scale;
+    let wide = skin.dock.side != SideStyle::Bar && inner.width() >= 120.0 * scale;
     for (index, gauge) in gauges.iter().enumerate() {
         let top = cells.top() + index as f32 * height;
-        let center = pos2(cells.center().x, top + height * 0.5);
+        let mut center = pos2(cells.center().x, top + height * 0.5);
+        if wide {
+            icon_label(
+                ui,
+                shapes,
+                center - vec2(54.0 * scale, 0.0),
+                gauge,
+                skin,
+                scale,
+                false,
+            );
+            center.x += 32.0 * scale;
+        }
         let width = match skin.dock.side {
             SideStyle::Bar => {
                 let strip = Rect::from_center_size(
-                    center + vec2(0.0, 3.0),
-                    vec2(inner.width() - 10.0, thickness),
+                    center + vec2(0.0, 3.0 * scale),
+                    vec2(inner.width() - 10.0 * scale, thickness),
                 );
                 solid_strip(shapes, strip, gauge, skin);
-                inner.width() - 4.0
+                inner.width() - 4.0 * scale
             }
             SideStyle::Arc | SideStyle::Dial => {
                 if skin.dock.side == SideStyle::Arc {
@@ -360,36 +410,32 @@ fn vertical(
                 } else {
                     dial(ctx, shapes, center, radius, thickness, gauge, skin);
                 }
-                2.0 * (radius - thickness) - 6.0
+                2.0 * (radius - thickness) - 6.0 * scale
             }
         };
         let text = gauge
             .value
             .map_or_else(|| "—".into(), |v| format!("{v:.0}"));
-        let fonts = skin.fonts.named("dock");
-        let (ink, shadow) = value_colors(gauge, skin);
-        let line = fonts.value.layout(
-            ui,
-            &text,
-            "",
-            fonts.value.font.size * 0.8,
-            vec2(width, 20.0),
-            ink,
-        );
+        let bounds = vec2(width, 20.0 * scale);
+        let (line, ink, shadow) = value_layout(ui, skin, gauge, &text, false, scale, bounds);
         let offset = if skin.dock.side == SideStyle::Bar {
-            10.0
+            10.0 * scale
         } else {
             line.shadow()
         };
         let at = center - line.size() * 0.5 - vec2(0.0, offset);
         line.paint(shapes, pixel::snap(ctx, at), ink, shadow);
+        if wide {
+            continue;
+        }
         let ink = skin.dock.label.map_or(skin.rail_muted, |c| c.0);
         let label = label_layout(
             ui,
             gauge.label,
-            fonts.small.clone(),
-            inner.width() - 4.0,
+            skin.fonts.named("dock").small.clone(),
+            inner.width() - 4.0 * scale,
             ink,
+            scale,
         );
         shapes.push(Shape::galley(
             center + vec2(0.0, radius * 0.78) - label.size() * 0.5,
@@ -409,35 +455,27 @@ fn dial(
     gauge: &Gauge,
     skin: &theme::Theme,
 ) {
-    let segments = skin.dock.segments.unwrap_or(10) as f32;
-    const SWEEP: f32 = 270.0;
-    let cell = pixel::unit(ctx, 1.0);
-    let cells = (radius * 2.0 / cell).ceil() as usize;
-    let origin = pixel::snap(ctx, center - Vec2::splat(cells as f32 * cell / 2.0));
-    let middle = cells as f32 / 2.0;
-    let outer = radius / cell;
-    let inner = outer - (thickness / cell).max(1.0);
-    let lit = (gauge.share() * segments).ceil();
+    let segments = skin.dock.segments.unwrap_or(10);
+    let lit = (gauge.share() * f32::from(segments)).ceil() as u8;
     let color = gauge.paint(skin).tip();
     let track = skin.dock.track.map_or(skin.rail_hover, |c| c.0);
-    pixel::sprite(shapes, origin, cell, [cells, cells], |x, y| {
-        let (dx, dy) = (x as f32 + 0.5 - middle, y as f32 + 0.5 - middle);
-        let distance = dx.hypot(dy);
-        if distance > outer || distance < inner {
-            return None;
-        }
-        // Degrees clockwise from the lower-left end of the arc.
-        let angle = (dy.atan2(dx).to_degrees() - 135.0).rem_euclid(360.0);
-        if angle > SWEEP {
-            return None;
-        }
-        let position = angle / SWEEP * segments;
-        // A narrow gap closes each segment, like the cells of a battery meter.
-        if position.fract() > 0.8 && position < segments - 0.5 {
-            return None;
-        }
-        Some(if position.floor() < lit { color } else { track })
-    });
+    let radius = radius - thickness * 0.5;
+    let pixels = (radius * ctx.pixels_per_point()).max(1.0);
+    let pitch = 270.0_f32.to_radians() / f32::from(segments);
+    // Leave a fifth of each pitch open, plus one physical pixel for egui's
+    // antialiased stroke ends. Keep the dashes distinct on small, dense rings.
+    let gap = (pitch * 0.2 + pixels.recip()).min(pitch * 0.45);
+    let sweep = pitch - gap;
+    // Limit the deviation of each straight chord from the arc to 1/8 pixel.
+    let steps = (sweep * pixels.sqrt()).ceil().max(3.0) as u32;
+    for index in 0..segments {
+        let start = 135.0_f32.to_radians() + f32::from(index) * pitch + gap * 0.5;
+        let points = (0..=steps)
+            .map(|i| center + Vec2::angled(start + sweep * i as f32 / steps as f32) * radius)
+            .collect();
+        let ink = if index < lit { color } else { track };
+        shapes.push(Shape::line(points, egui::Stroke::new(thickness, ink)));
+    }
 }
 
 /// Icon and label centred vertically on `at.y`; returns the label's right edge.
@@ -447,11 +485,30 @@ fn icon_label(
     at: Pos2,
     gauge: &Gauge,
     skin: &theme::Theme,
+    scale: f32,
+    centered: bool,
 ) -> f32 {
     let ctx = ui.ctx();
+    let ink = skin.dock.label.map_or(skin.rail_muted, |c| c.0);
+    let galley = label_layout(
+        ui,
+        gauge.label,
+        skin.fonts.named("dock").detail.clone(),
+        38.0 * scale,
+        ink,
+        scale,
+    );
+    let unit = pixel::unit(ctx, 1.5 * scale);
     let mut x = at.x;
+    if centered {
+        let icon = if skin.dock.show_icons {
+            9.0 * unit + 5.0 * scale
+        } else {
+            0.0
+        };
+        x -= (icon + galley.size().x) * 0.5;
+    }
     if skin.dock.show_icons {
-        let unit = pixel::unit(ctx, 1.5);
         let origin = pixel::snap(ctx, pos2(x, at.y - 4.5 * unit));
         skin.icons[gauge.icon].paint(
             ui.painter(),
@@ -460,16 +517,8 @@ fn icon_label(
             skin.dock.text.map_or(skin.rail_text, |c| c.0),
             gauge.normal,
         );
-        x = origin.x + 9.0 * unit + 5.0;
+        x = origin.x + 9.0 * unit + 5.0 * scale;
     }
-    let ink = skin.dock.label.map_or(skin.rail_muted, |c| c.0);
-    let galley = label_layout(
-        ui,
-        gauge.label,
-        skin.fonts.named("dock").detail.clone(),
-        38.0,
-        ink,
-    );
     let label = pos2(x, at.y - galley.size().y / 2.0);
     let right = label.x + galley.size().x;
     shapes.push(Shape::galley(label, galley, ink));
@@ -482,26 +531,69 @@ fn label_layout(
     mut font: FontId,
     width: f32,
     ink: Color32,
+    scale: f32,
 ) -> std::sync::Arc<egui::Galley> {
+    font.size *= scale;
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font.clone(), ink);
-    let scale = (width / galley.size().x).min(17.0 / galley.size().y);
-    if scale < 1.0 {
-        font.size *= scale;
+    let fit = (width / galley.size().x).min(17.0 * scale / galley.size().y);
+    if fit < 1.0 {
+        font.size *= fit;
         ui.painter().layout_no_wrap(label.to_owned(), font, ink)
     } else {
         galley
     }
 }
 
-fn value_colors(gauge: &Gauge, skin: &theme::Theme) -> (Color32, Option<Color32>) {
-    if gauge.live {
-        let shadow = skin.dock.shadow.then(|| skin.value_shadow(gauge.normal));
-        (skin.dock.text.map_or(skin.rail_text, |c| c.0), shadow)
+/// At one physical pixel per bitmap cell, a reading is only seven pixels tall.
+/// Use the theme's outline face without a hard shadow in that space.
+fn value_layout<'a>(
+    ui: &egui::Ui,
+    skin: &theme::Theme,
+    gauge: &Gauge,
+    text: &'a str,
+    horizontal: bool,
+    scale: f32,
+    bounds: Vec2,
+) -> (theme::DisplayText<'a>, Color32, Option<Color32>) {
+    let mut font = skin.fonts.named("dock").value.clone();
+    let (template, ratio) = if horizontal {
+        ("100%", 2.0 / 3.0)
     } else {
-        (skin.dock.label.map_or(skin.rail_muted, |c| c.0), None)
+        ("100", 0.8)
+    };
+    let minimum = pixel::text_size(template, 2.0) / ui.ctx().pixels_per_point();
+    let compact = font.pixel && (minimum.x > bounds.x || minimum.y > bounds.y);
+    if compact {
+        font.pixel = false;
     }
+    let mut size = font.font.size * ratio * scale;
+    let mut sample = "";
+    if font.pixel && skin.dock.shadow {
+        size *= 0.8;
+        if !horizontal && skin.dock.side == SideStyle::Dial {
+            // Fit the actual digits to roughly half the ring diameter, leaving
+            // the same side margins for two and three digits after rounding.
+            let digits = pixel::text_size(text, 1.0);
+            size = size.min(0.75 * bounds.x * digits.y / digits.x.max(1.0));
+        } else {
+            sample = template;
+        }
+        size = size.max(minimum.y);
+    }
+    let ink = if gauge.live {
+        skin.dock.text.map_or(skin.rail_text, |c| c.0)
+    } else {
+        skin.dock.label.map_or(skin.rail_muted, |c| c.0)
+    };
+    let shadow =
+        (gauge.live && skin.dock.shadow && !compact).then(|| skin.value_shadow(gauge.normal));
+    (
+        font.layout(ui, text, sample, size, bounds, ink),
+        ink,
+        shadow,
+    )
 }
 
 fn solid_strip(shapes: &mut Vec<Shape>, rect: Rect, gauge: &Gauge, skin: &theme::Theme) {
@@ -528,6 +620,7 @@ fn level_strip(
     let gap = pixel::unit(ctx, 2.0);
     let auto = ((rect.width() + gap) / (gap * 3.0)).floor().max(1.0) as u8;
     let segments = skin.dock.segments.unwrap_or(auto);
+    let gap = gap.min(rect.width() / (2.0 * f32::from(segments)));
     let pitch = (rect.width() + gap) / f32::from(segments);
     let lit = (gauge.share() * f32::from(segments)).ceil() as u8;
     let color = gauge.paint(skin).tip();
@@ -552,8 +645,9 @@ fn grip_dots(
     center: Pos2,
     grid: [usize; 2],
     color: Color32,
+    scale: f32,
 ) {
-    let dot = pixel::unit(ctx, 2.0);
+    let dot = pixel::unit(ctx, 2.0 * scale);
     let pitch = dot * 2.0;
     let size = vec2(grid[0] as f32, grid[1] as f32) * pitch - egui::Vec2::splat(dot);
     let origin = pixel::snap(ctx, center - size / 2.0);

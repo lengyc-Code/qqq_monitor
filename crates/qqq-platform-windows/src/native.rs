@@ -25,7 +25,7 @@ use windows::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
             Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
-            WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL},
+            WindowsAndMessaging::{GetCursorPos, MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL},
         },
     },
     core::{HSTRING, PCWSTR, PWSTR, w},
@@ -537,6 +537,14 @@ pub fn mouse_button_held() -> bool {
         .iter()
         // SAFETY: reads the asynchronous key state of a valid virtual-key code.
         .any(|key| unsafe { GetAsyncKeyState(key.0 as i32) } < 0)
+}
+
+/// Desktop pixels stay in the same coordinate system as the bar's origin moves.
+pub fn cursor_position() -> Option<[f32; 2]> {
+    let mut point = POINT::default();
+    // SAFETY: point is writable for the duration of the call.
+    unsafe { GetCursorPos(&mut point) }.ok()?;
+    Some([point.x as f32, point.y as f32])
 }
 
 #[cfg(test)]

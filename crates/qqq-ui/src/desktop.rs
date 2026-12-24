@@ -35,6 +35,8 @@ pub struct Display {
     pub monitor_at: fn([f32; 2]) -> Option<MonitorGeometry>,
     /// Whether a point lies on any monitor.
     pub covers: fn([f32; 2]) -> bool,
+    /// Pointer on the virtual desktop, independent of window movement during a resize.
+    pub cursor_position: fn() -> Option<[f32; 2]>,
     /// Whether a mouse button is held, including while the system moves the window.
     pub button_held: fn() -> bool,
     /// Whether a full-screen window of another process is in the foreground on the monitor

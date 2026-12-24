@@ -788,8 +788,12 @@ impl DesktopApp {
         let t = i18n::t();
         let view = Arc::clone(&self.view);
         if let Some(edge) = self.dock.edge() {
-            if minibar::show(ui, skin, &view, edge, &self.gpu, &self.active_config) {
+            let (bar, restore) =
+                minibar::show(ui, skin, &view, edge, &self.gpu, &self.active_config);
+            if restore {
                 self.dock.restore(ui.ctx(), &self.desktop, None);
+            } else {
+                self.dock.drag_bar(edge, &bar);
             }
             return;
         }

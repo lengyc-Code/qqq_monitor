@@ -184,7 +184,8 @@ fn config_recovers_fields_and_preserves_corrupt_file_until_explicit_save() {
     fs::write(
         scratch.config(),
         "sampling_ms = 'bad'\nanimations = false\nhistory_secs = 300\n\
-         dock_background_transparency = 101\ndock_border_transparency = 45\n",
+         dock_background_transparency = 101\ndock_border_transparency = 45\n\
+         [dock_scales]\nright = [1.2, nan]\n",
     )
     .unwrap();
     let loaded = ConfigStore::load(scratch.config());
@@ -193,6 +194,7 @@ fn config_recovers_fields_and_preserves_corrupt_file_until_explicit_save() {
     assert_eq!(loaded.config.history_secs, 300);
     assert_eq!(loaded.config.dock_background_transparency, None);
     assert_eq!(loaded.config.dock_border_transparency, Some(45));
+    assert!(loaded.config.dock_scales.is_empty());
     assert_eq!(loaded.config.theme, DEFAULT_THEME);
     fs::write(
         scratch.config(),
@@ -266,6 +268,11 @@ fn every_setting_round_trips() {
             (DockEdge::Top, WindowPosition::new(234.5, 0.0, 1.5)),
             (DockEdge::Left, WindowPosition::new(-1920.0, 120.0, 1.0)),
             (DockEdge::Right, WindowPosition::new(1800.0, 385.0, 2.0)),
+        ]
+        .into(),
+        dock_scales: [
+            (DockEdge::Top, [1.5, 0.75]),
+            (DockEdge::Right, [1.125, 2.0]),
         ]
         .into(),
         dock_background_transparency: Some(100),

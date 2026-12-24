@@ -15,8 +15,8 @@ use crate::{
     desktop::{Desktop, Display},
     i18n,
 };
-use eframe::egui::{self, Pos2, Rect, Vec2, ViewportCommand, pos2, vec2};
-use qqq_engine::{AppConfig, DockEdge, WindowPosition};
+use eframe::egui::{self, CursorIcon, Pos2, Rect, Vec2, ViewportCommand, pos2, vec2};
+use qqq_engine::{AppConfig, DOCK_SCALE, DockEdge, WindowPosition};
 use std::{collections::BTreeMap, time::Duration};
 
 /// Smallest inner size of the full window, in points.
@@ -36,12 +36,87 @@ const WINDOW_REACH: f32 = 2.0;
 /// Distance within which a dragged bar stays on an edge.
 const BAR_REACH: f32 = 24.0;
 
-/// Inner size of the bar on `edge`, longer by a gauge while frame monitoring is on.
+/// Default size on `edge`, longer by a gauge while frame monitoring is on.
 pub fn bar_size(edge: DockEdge, frames: bool) -> Vec2 {
     let extra = if frames { 1.0 } else { 0.0 };
     match edge {
         DockEdge::Top => TOP_BAR + vec2(FRAMES_TOP * extra, 0.0),
         DockEdge::Left | DockEdge::Right => SIDE_BAR + vec2(0.0, FRAMES_SIDE * extra),
+    }
+}
+
+type BarScales = BTreeMap<DockEdge, [f32; 2]>;
+
+fn preferred_size(edge: DockEdge, frames: bool, scales: &BarScales) -> Vec2 {
+    bar_size(edge, frames) * Vec2::from(scales.get(&edge).copied().unwrap_or([1.0; 2]))
+}
+
+/// Signed axes of the free edges under the pointer. The attached edge stays fixed.
+fn resize_axes(edge: DockEdge, rect: Rect, at: Pos2) -> Vec2 {
+    const HIT: f32 = 5.0;
+    let x = if edge != DockEdge::Left && at.x - rect.left() < HIT {
+        -1.0
+    } else if edge != DockEdge::Right && rect.right() - at.x < HIT {
+        1.0
+    } else {
+        0.0
+    };
+    let y = if edge != DockEdge::Top && at.y - rect.top() < HIT {
+        -1.0
+    } else if rect.bottom() - at.y < HIT {
+        1.0
+    } else {
+        0.0
+    };
+    vec2(x, y)
+}
+
+fn drag_cursor(axes: Vec2) -> CursorIcon {
+    match (axes.x, axes.y) {
+        (0.0, 0.0) => CursorIcon::Grab,
+        (0.0, _) => CursorIcon::ResizeVertical,
+        (_, 0.0) => CursorIcon::ResizeHorizontal,
+        (x, y) if x == y => CursorIcon::ResizeNwSe,
+        _ => CursorIcon::ResizeNeSw,
+    }
+}
+
+/// Snapshot in desktop pixels. Moving the top or left edge changes window-local
+/// pointer coordinates, so the entire gesture uses the same desktop origin.
+#[derive(Clone, Copy)]
+struct Resize {
+    rect: Rect,
+    pointer: Pos2,
+    axes: Vec2,
+    scale: [f32; 2],
+}
+
+impl Resize {
+    fn geometry(&self, pointer: Pos2, work: Rect, base: Vec2) -> (Pos2, [f32; 2]) {
+        let mut scale = self.scale;
+        let mut at = self.rect.min;
+        let requested = self.rect.size() + (pointer - self.pointer) * self.axes;
+        for i in 0..2 {
+            if self.axes[i] == 0.0 {
+                continue;
+            }
+            let backwards = self.axes[i] < 0.0;
+            let available = if backwards {
+                self.rect.max[i] - work.min[i]
+            } else {
+                work.max[i] - self.rect.min[i]
+            };
+            let size = requested[i].min(available);
+            // An unchanged span may already be clipped or rounded by the display.
+            if size == self.rect.size()[i] {
+                continue;
+            }
+            scale[i] = (size / base[i]).clamp(*DOCK_SCALE.start(), *DOCK_SCALE.end());
+            if backwards {
+                at[i] = self.rect.max[i] - (base[i] * scale[i]).round();
+            }
+        }
+        (at, scale)
     }
 }
 
@@ -131,6 +206,10 @@ pub struct Dock {
     edge: Option<DockEdge>,
     /// Retained while the full window is open, independently of its geometry.
     positions: BTreeMap<DockEdge, WindowPosition>,
+    scales: BarScales,
+    /// Work area and scale of the last placement, suspended during a system drag.
+    bar_screen: Option<(Rect, f32)>,
+    resize: Option<Resize>,
     normal: Normal,
     /// Last observed outer rect and when it last changed.
     last: Option<Rect>,
@@ -183,6 +262,9 @@ impl Dock {
         Self {
             edge: config.dock,
             positions: config.dock_positions.clone(),
+            scales: config.dock_scales.clone(),
+            bar_screen: None,
+            resize: None,
             normal: Normal {
                 position: config.window_position,
                 size: config.window_size.into(),
@@ -205,6 +287,7 @@ impl Dock {
             return;
         }
         self.frames = frames;
+        self.resize = None;
         if let (Some(edge), Some(window)) = (self.edge, window(ctx)) {
             self.dock(ctx, &desktop.display, edge, window.outer);
         }
@@ -212,6 +295,88 @@ impl Dock {
 
     pub fn edge(&self) -> Option<DockEdge> {
         self.edge
+    }
+
+    pub fn drag_bar(&mut self, edge: DockEdge, response: &egui::Response) {
+        let ctx = &response.ctx;
+        if let Some(resize) = self.resize {
+            ctx.set_cursor_icon(drag_cursor(resize.axes));
+            return;
+        }
+        if let Some(at) = response.hover_pos() {
+            ctx.set_cursor_icon(drag_cursor(resize_axes(edge, response.rect, at)));
+        }
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(press) = ctx.input(|i| i.pointer.press_origin())
+            && let Some(window) = window(ctx)
+        {
+            let axes = resize_axes(edge, response.rect, press);
+            if axes == Vec2::ZERO {
+                self.bar_screen = None;
+                self.commanded_scale = None;
+                self.moved_from = Some(window.outer);
+                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            } else {
+                let rect = window.outer * window.pixels_per_point;
+                self.resize = Some(Resize {
+                    rect: Rect::from_min_max(rect.min.round(), rect.max.round()),
+                    pointer: ((window.inner.min + press.to_vec2()) * window.pixels_per_point)
+                        .round(),
+                    axes,
+                    scale: self.scales.get(&edge).copied().unwrap_or([1.0; 2]),
+                });
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    /// Windows may change a monitor's resolution, work area or DPI even if
+    /// the window itself did not move. Refit without losing the preferred size.
+    fn update_bar(&mut self, ctx: &egui::Context, display: &Display, window: &Window) -> bool {
+        let (Some(edge), Some(previous)) = (self.edge, self.bar_screen) else {
+            return false;
+        };
+        let ppp = window.pixels_per_point;
+        let center = window.outer.center() * ppp;
+        let saved = self.corner(edge, ppp);
+        let target = saved
+            .filter(|_| self.commanded_scale.is_some())
+            .unwrap_or(center);
+        let Some(screen) = display.screen(ctx, target) else {
+            return false;
+        };
+        if previous != (screen.work, screen.pixels_per_point)
+            || self.commanded_scale.is_some_and(|scale| scale != ppp)
+        {
+            self.resize = None;
+            self.place(ctx, &screen, edge, center, saved);
+            return true;
+        }
+        let Some(resize) = self.resize else {
+            return false;
+        };
+        if self.passthrough {
+            self.resize = None;
+            return true;
+        }
+        if !(display.button_held)() {
+            self.resize = None;
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+        if let Some(pointer) = (display.cursor_position)() {
+            let scale = self.scales.get(&edge).copied().unwrap_or([1.0; 2]);
+            let (at, next) = resize.geometry(
+                pointer.into(),
+                screen.work,
+                bar_size(edge, self.frames) * screen.pixels_per_point,
+            );
+            if next != scale {
+                self.scales.insert(edge, next);
+                self.place(ctx, &screen, edge, center, Some(at));
+            }
+        }
+        true
     }
 
     /// Tracks the window and docks, re-aligns or restores it once a move ends.
@@ -273,14 +438,7 @@ impl Dock {
             self.last = Some(window.outer);
             self.changed_at = window.now;
         }
-        // Windows can move and round the bar as it applies a new monitor DPI.
-        // Reassert its saved corner and logical size at the destination scale.
-        let ppp = window.pixels_per_point;
-        if let Some(edge) = self.edge
-            && self.commanded_scale.is_some_and(|scale| scale != ppp)
-        {
-            self.commanded_scale = Some(ppp);
-            self.dock(ctx, &desktop.display, edge, window.outer);
+        if self.update_bar(ctx, &desktop.display, &window) {
             return;
         }
         if self.moved_from.is_none() && self.commanded_scale.is_none() {
@@ -292,6 +450,7 @@ impl Dock {
         }
         let commanded = self.commanded_scale.take().is_some();
         let moved_from = self.moved_from.take();
+        let ppp = window.pixels_per_point;
         let outer = window.outer * ppp;
         let screen = desktop.display.screen(ctx, outer.center());
         if let (Some(from), Some(screen)) = (moved_from.filter(|_| !commanded), screen) {
@@ -381,12 +540,15 @@ impl Dock {
         }
         self.apply(ctx, commands);
         self.edge = None;
+        self.bar_screen = None;
+        self.resize = None;
     }
 
     /// Saves the full-window geometry and the bar placement for the next start.
     pub fn store(&self, ctx: &egui::Context, config: &mut AppConfig) {
         config.dock = self.edge;
         config.dock_positions.clone_from(&self.positions);
+        config.dock_scales.clone_from(&self.scales);
         let window = window(ctx);
         let (size, position) = match (self.edge, &window) {
             (Some(edge), Some(window)) if self.commanded_scale.is_none() => {
@@ -447,7 +609,8 @@ impl Dock {
         center: Pos2,
         saved: Option<Pos2>,
     ) {
-        let size = bar_size(edge, self.frames);
+        let size = preferred_size(edge, self.frames, &self.scales)
+            .min(screen.work.size() / screen.pixels_per_point);
         let position = screen.place(edge, size, center, saved);
         let mut commands = Vec::new();
         if self.edge.is_none() {
@@ -469,6 +632,7 @@ impl Dock {
         ]);
         self.apply(ctx, commands);
         self.edge = Some(edge);
+        self.bar_screen = Some((screen.work, screen.pixels_per_point));
         let at = position / screen.pixels_per_point;
         self.positions.insert(
             edge,
@@ -510,7 +674,11 @@ pub fn viewport(config: &AppConfig) -> egui::ViewportBuilder {
         ),
         Some(edge) => (
             builder
-                .with_inner_size(bar_size(edge, config.frame_monitoring))
+                .with_inner_size(preferred_size(
+                    edge,
+                    config.frame_monitoring,
+                    &config.dock_scales,
+                ))
                 .with_decorations(false)
                 .with_resizable(false)
                 .with_always_on_top(),
@@ -534,6 +702,172 @@ mod tests {
             top: true,
             left: true,
             right: false,
+        }
+    }
+
+    fn display() -> Display {
+        Display {
+            monitor_at: |_| {
+                Some(qqq_domain::MonitorGeometry {
+                    bounds: [0.0, 0.0, 1920.0, 1080.0],
+                    work: [0.0, 0.0, 1920.0, 1032.0],
+                    scale_factor: Some(1.0),
+                })
+            },
+            covers: |_| false,
+            cursor_position: || None,
+            button_held: || false,
+            fullscreen_at: |_| false,
+            watch_foreground: |_| {},
+        }
+    }
+
+    #[test]
+    fn resizing_a_corner_keeps_the_opposite_corner_and_does_not_start_a_move() {
+        use crate::{minibar, theme};
+        use egui::{Event, Modifiers, PointerButton};
+        let ctx = egui::Context::default();
+        let skin = theme::Theme::fallback().into();
+        theme::apply(&ctx, &skin, false);
+        let view = qqq_engine::MonitorView::empty();
+        let edge = DockEdge::Right;
+        let mut config = AppConfig {
+            dock: Some(edge),
+            dock_scales: [(DockEdge::Top, [1.25, 1.5])].into(),
+            ..Default::default()
+        };
+        let mut dock = Dock::new(&config);
+        let mut display = display();
+        display.button_held = || true;
+        display.cursor_position = || Some([1844.0, 171.0]);
+        let press = pos2(2.0, 2.0);
+        let frame = |dock: &mut Dock, display: &Display, rect: Rect, events| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, rect.size())),
+                events,
+                ..Default::default()
+            };
+            let viewport = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+            viewport.outer_rect = Some(rect);
+            viewport.inner_rect = Some(rect);
+            let mut output = ctx.run_ui(input, |ui| {
+                let window = window(ui.ctx()).unwrap();
+                if dock.bar_screen.is_none() {
+                    dock.place(ui.ctx(), &screen(), edge, rect.center(), None);
+                } else {
+                    dock.update_bar(ui.ctx(), display, &window);
+                }
+                let (bar, restore) = minibar::show(ui, &skin, &view, edge, "", &config);
+                assert!(!restore);
+                dock.drag_bar(edge, &bar);
+            });
+            output.textures_delta.clear();
+            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+            assert!(
+                !commands
+                    .iter()
+                    .any(|c| matches!(c, ViewportCommand::StartDrag))
+            );
+            output
+        };
+        let button = |pressed| Event::PointerButton {
+            pos: press,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let rect = Rect::from_min_size(pos2(1868.0, 300.0), SIDE_BAR);
+        frame(&mut dock, &display, rect, vec![]);
+        let hover = frame(&mut dock, &display, rect, vec![Event::PointerMoved(press)]);
+        assert_eq!(hover.platform_output.cursor_icon, CursorIcon::ResizeNwSe);
+        frame(&mut dock, &display, rect, vec![button(true)]);
+        frame(
+            &mut dock,
+            &display,
+            rect,
+            vec![Event::PointerMoved(pos2(-24.0, -129.0))],
+        );
+        assert!(dock.resize.is_some());
+        let output = frame(&mut dock, &display, rect, vec![]);
+        let next = Rect::from_min_max(pos2(1842.0, 169.0), rect.max);
+        let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+        assert!(commands.contains(&ViewportCommand::InnerSize(next.size())));
+        assert!(commands.contains(&ViewportCommand::OuterPosition(next.min)));
+        // The pointer is stationary on the desktop but back at (2, 2) in the new window.
+        display.button_held = || false;
+        frame(&mut dock, &display, next, vec![button(false)]);
+        assert!(dock.resize.is_none());
+        dock.store(&ctx, &mut config);
+        assert_eq!(config.dock_scales[&edge], [1.5, 1.5]);
+        assert_eq!(config.dock_scales[&DockEdge::Top], [1.25, 1.5]);
+        assert_eq!(config.window_size, AppConfig::default().window_size);
+        config.frame_monitoring = true;
+        assert_eq!(viewport(&config).inner_size, Some(vec2(78.0, 474.0)));
+    }
+
+    #[test]
+    fn a_corner_drag_preserves_a_screen_limited_axis_until_it_actually_changes() {
+        let work = Rect::from_min_max(pos2(-1280.0, 32.0), pos2(0.0, 960.0));
+        let base = TOP_BAR * 1.5;
+        let rect = Rect::from_min_size(work.min, vec2(work.width(), base.y));
+        let pointer = rect.left_bottom() + vec2(2.0, -2.0);
+        let drag = Resize {
+            rect,
+            pointer,
+            axes: resize_axes(DockEdge::Top, rect, pointer),
+            scale: [2.0, 1.0],
+        };
+        assert_eq!(
+            drag.geometry(pointer + vec2(-50.0, 51.0), work, base),
+            (work.min, [2.0, 2.0])
+        );
+        assert_eq!(
+            drag.geometry(pointer + vec2(500.0, -100.0), work, base),
+            (pos2(-780.0, 32.0), [1.0, 0.75])
+        );
+    }
+
+    #[test]
+    fn a_stationary_bar_refits_on_work_area_and_dpi_changes_without_losing_its_size() {
+        let ctx = egui::Context::default();
+        let edge = DockEdge::Top;
+        let config = AppConfig {
+            dock: Some(edge),
+            dock_scales: [(edge, [2.0, 1.5])].into(),
+            ..Default::default()
+        };
+        let mut dock = Dock::new(&config);
+        let rect = Rect::from_min_size(pos2(780.0, 0.0), TOP_BAR * vec2(2.0, 1.5));
+        let window = Window {
+            outer: rect,
+            inner: rect,
+            pixels_per_point: 1.0,
+            maximized: false,
+            now: 1.0,
+        };
+        dock.place(&ctx, &screen(), edge, rect.center(), None);
+        dock.commanded_scale = None;
+        let mut smaller = display();
+        smaller.monitor_at = |_| {
+            Some(qqq_domain::MonitorGeometry {
+                bounds: [-1280.0, 0.0, 0.0, 720.0],
+                work: [-1280.0, 40.0, 0.0, 720.0],
+                scale_factor: Some(2.0),
+            })
+        };
+        for (display, size, at) in [
+            (smaller, vec2(640.0, 51.0), pos2(-1280.0, 40.0)),
+            (display(), rect.size(), Pos2::ZERO),
+        ] {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                assert!(dock.update_bar(ui.ctx(), &display, &window));
+            });
+            output.textures_delta.clear();
+            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+            assert!(commands.contains(&ViewportCommand::InnerSize(size)));
+            assert!(commands.contains(&ViewportCommand::OuterPosition(at)));
+            assert_eq!(dock.scales, config.dock_scales);
+            assert_eq!(dock.edge(), Some(edge));
         }
     }
 
@@ -629,9 +963,7 @@ mod tests {
                 })
             },
             covers: |[x, y]| (0.0..3840.0).contains(&x) && (0.0..1080.0).contains(&y),
-            button_held: || false,
-            fullscreen_at: |_| false,
-            watch_foreground: |_| {},
+            ..display()
         };
         let ctx = egui::Context::default();
         let mut config = AppConfig::default();

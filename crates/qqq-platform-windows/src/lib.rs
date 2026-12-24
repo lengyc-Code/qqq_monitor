@@ -44,7 +44,7 @@ pub use native::restart_elevated;
 /// The user's display languages, most preferred first.
 pub use native::ui_languages;
 /// Screen geometry and pointer state for docking the window, in physical pixels.
-pub use native::{covers_point, monitor_at, mouse_button_held};
+pub use native::{covers_point, cursor_position, monitor_at, mouse_button_held};
 /// Opening a file, folder or web address with its default program, whose failures arrive as
 /// events, and the local time.
 pub use native::{local_time, open_path, open_url};

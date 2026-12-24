@@ -18,6 +18,9 @@ pub enum DockEdge {
     Right,
 }
 
+/// User resize limits relative to the default mini bar, per axis.
+pub const DOCK_SCALE: std::ops::RangeInclusive<f32> = 0.75..=4.0;
+
 /// Virtual desktop coordinates in points, with the scale that maps them to
 /// physical pixels. A two-coordinate entry uses the window's initial scale.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -315,6 +318,9 @@ pub struct AppConfig {
     /// Last upper-left corner of the mini bar on each edge, in points.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dock_positions: BTreeMap<DockEdge, WindowPosition>,
+    /// Preferred width and height relative to the default bar on each edge.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dock_scales: BTreeMap<DockEdge, [f32; 2]>,
     /// Transparency percentages for the mini bar. Unset values follow the current theme.
     pub dock_background_transparency: Option<u8>,
     pub dock_border_transparency: Option<u8>,
@@ -367,6 +373,7 @@ impl Default for AppConfig {
             autostart_to_tray: true,
             dock: None,
             dock_positions: BTreeMap::new(),
+            dock_scales: BTreeMap::new(),
             dock_background_transparency: None,
             dock_border_transparency: None,
             frame_monitoring: false,
@@ -407,10 +414,15 @@ impl AppConfig {
         {
             return Err(Notice::InvalidValue);
         }
-        if !self
-            .window_size
-            .iter()
-            .all(|v| v.is_finite() && (400.0..=16384.0).contains(v))
+        if self
+            .dock_scales
+            .values()
+            .flatten()
+            .any(|v| !DOCK_SCALE.contains(v))
+            || !self
+                .window_size
+                .iter()
+                .all(|v| v.is_finite() && (400.0..=16384.0).contains(v))
         {
             return Err(Notice::InvalidWindowSize);
         }
@@ -580,6 +592,7 @@ impl ConfigStore {
                     field!(autostart_to_tray, bool);
                     field!(dock, Option<DockEdge>);
                     field!(dock_positions, BTreeMap<DockEdge, WindowPosition>);
+                    field!(dock_scales, BTreeMap<DockEdge, [f32; 2]>);
                     // A single saved position belongs to the edge active at shutdown.
                     if let Some(edge) = config.dock
                         && let Some(position) = table.get("dock_position")

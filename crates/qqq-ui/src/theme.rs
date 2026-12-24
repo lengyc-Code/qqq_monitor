@@ -13,7 +13,7 @@ mod switch;
 #[cfg(windows)]
 mod window;
 use fonts::Fonts;
-pub use fonts::for_ui as typefaces;
+pub use fonts::{DisplayText, for_ui as typefaces};
 pub use meter::MeterPaint;
 use meter::Signal;
 pub use options::{BarStyle, SideStyle};
@@ -375,7 +375,7 @@ impl Theme {
             return;
         };
         let vertical = rect.height() > rect.width();
-        // The longest, five-gauge bar in each direction at 1.5 texels per point.
+        // Cache the default five-gauge background for each orientation.
         const SCALE: f32 = 1.5;
         let texture = self.dock_ripples[usize::from(vertical)].get_or_init(|| {
             let (edge, region) = if vertical {
@@ -396,9 +396,9 @@ impl Theme {
                 egui::TextureOptions::LINEAR,
             )
         });
-        // Keep the pattern scale fixed across DPI changes and crop shorter bars.
-        let uv =
-            egui::Rect::from_min_size(egui::Pos2::ZERO, rect.size() * SCALE / texture.size_vec2());
+        // Scale the pattern uniformly to cover larger bars and crop the excess.
+        let span = rect.size() * SCALE / texture.size_vec2();
+        let uv = egui::Rect::from_min_size(egui::Pos2::ZERO, span / span.max_elem().max(1.0));
         ui.painter().add(
             egui::epaint::RectShape::filled(rect, radius, Color32::WHITE.gamma_multiply(opacity))
                 .with_texture(texture.id(), uv),
@@ -816,7 +816,13 @@ fn push_button(
     ));
     let mut label_left = None;
     if let Some(icon) = icon {
-        let unit = pixel::unit(&ctx, if show_text { 2.0 } else { 1.5 });
+        let unit = if show_text {
+            pixel::unit(&ctx, 2.0)
+        } else {
+            let ppp = ctx.pixels_per_point();
+            let fit = (face.size().min_elem() * ppp / 9.0).floor().max(1.0) / ppp;
+            pixel::unit(&ctx, (size.min_elem() / 16.0).max(1.5)).min(fit)
+        };
         let left = if show_text {
             face.left() + 14.0
         } else {

@@ -51,7 +51,8 @@ Drag the window to the **top, left or right** edge of a screen, or use the docki
 ![Top mini bar in the Mint Pixel theme](docs/images/dock-top.en.png)
 
 - Turn on **Frame monitoring** in **Frames**, then switch to your game. The bar adds FPS. The page charts frame rate and shows mean and longest frame times. Switching back to QQQ Monitor keeps the last app selected.
-- **Drag the bar** along an edge. Each edge remembers its position. Double-click to restore the window. Set background and border transparency separately in **Settings → Mini bar**, then choose **Apply & save**. [See the Elyms Calling side bar](docs/images/dock-right.en.png)
+- **Drag the body of the bar** to move it along an edge. Double-click to restore the window. **Drag either end or the inward-facing border** to resize the bar, or drag an inward-facing corner to change both dimensions. Each edge remembers its own position and size. The bar fits the available desktop space when the resolution or display scaling changes.
+- Set background and border transparency separately in **Settings → Mini bar**, then choose **Apply & save**. [See the Elyms Calling side bar](docs/images/dock-right.en.png)
 - Minimizing sends the app to the **system tray** by default. Click its icon to restore the window. If you enable launch at sign-in, the app starts in the tray by default. Exit while docked to reopen as a mini bar on the next normal launch.
 
 <details>
